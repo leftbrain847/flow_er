@@ -132,3 +132,14 @@ test('collecting a seed wakes nearby plants only, capped at full bloom', () => {
   assert.equal(far.target, W.startBloom);
   assert.ok(C.seedReached(0, 0, { x: 0.2, z: 0.1 }) && !C.seedReached(0, 0, { x: 2, z: 0 }));
 });
+
+test('look presets: bigger and denser worlds, unknown names ignored', () => {
+  const count = name => { C.setStyle(name); let n = 0, h = 0; for (let cx = -2; cx <= 2; cx++) for (let cz = -2; cz <= 2; cz++) for (const p of C.generateChunk(cx, cz).plants) { n++; if (p.kind === 'flower') h = Math.max(h, p.headR); } return { n, h }; };
+  const lush = count('lush'), over = count('overgrown'), tower = count('towering');
+  assert.ok(over.n > lush.n * 1.3, 'overgrown is denser');
+  assert.ok(tower.h > lush.h * 1.5, 'towering heads are bigger');
+  assert.equal(C.setStyle('nope'), 'towering');
+  C.setStyle('lush');
+  for (const name of Object.keys(C.CONFIG.styles)) { C.setStyle(name); const g = C.chunkGeometry(C.generateChunk(0, 0)); assert.ok(g.pos.length / 3 < 60000, `${name}: ${g.pos.length / 3} vertices`); for (const v of g.pos) assert.ok(Number.isFinite(v)); }
+  C.setStyle('lush');
+});

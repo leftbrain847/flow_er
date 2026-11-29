@@ -31,7 +31,7 @@ test('inlined three.js still parses and defines THREE', () => {
 });
 
 test('mobile page basics and private by default', () => {
-  for (const id of ['begin', 'view', 'mute', 'stick', 'msg', 'flower-core']) assert.match(html, new RegExp(`id="${id}"`));
+  for (const id of ['begin', 'look', 'view', 'mute', 'stick', 'msg', 'flower-core']) assert.match(html, new RegExp(`id="${id}"`));
   assert.match(html, /<title>flow\(er\)<\/title>/);
   assert.match(html, /name="viewport"[^>]*user-scalable=no/);
   assert.doesNotMatch(html, /sprint-public/);

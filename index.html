@@ -13,6 +13,7 @@
   button { font: inherit; color: inherit; -webkit-tap-highlight-color: transparent; }
   .pill { position: fixed; background: rgba(251,247,242,.2); border: 1px solid rgba(251,247,242,.6); color: var(--paper); border-radius: 999px; padding: 9px 15px; font: 15px/1 system-ui, -apple-system, sans-serif; cursor: pointer; backdrop-filter: blur(2px); }
   #view { top: calc(14px + env(safe-area-inset-top)); right: 14px; }
+  #look { top: calc(14px + env(safe-area-inset-top)); left: 14px; }
   #mute { bottom: calc(14px + env(safe-area-inset-bottom)); right: 14px; }
   #begin { position: fixed; inset: 0; width: 100%; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
            background: rgba(232,115,95,.35); border: 0; color: var(--paper); cursor: pointer; font: italic 300 clamp(48px, 14vw, 96px)/1 Georgia, 'Times New Roman', serif; text-shadow: 0 1px 14px rgba(31,47,168,.3); }
@@ -28,6 +29,7 @@
 <body>
 <button id="begin">flow(er)<small>Left thumb: wander. Right thumb: turn and look; tap to send a ripple. Touch the floating seeds: each one sings and wakes the flowers around it.</small></button>
 <button id="view" class="pill" hidden>first person</button>
+<button id="look" class="pill" hidden>look: lush</button>
 <button id="mute" class="pill" hidden>sound on</button>
 <div id="stick"><div id="knob"></div></div>
 <div id="msg" aria-live="polite"></div>
@@ -42,14 +44,18 @@ const FlowerCore = (() => {
     palette: { ground: '#e8735f', groundDeep: '#cf5340', wash: '#f39c86', sky: '#f0a28f', ink: '#1f2fa8', inkFaded: '#8a86c6', paper: '#fbf7f2', paperFaded: '#f5cfc2', water: '#fbeee6' },
     // Units: the player flower is ~0.3 tall; giant plate flowers tower over it (heads up to ~2.5 across).
     world: { seed: 7, chunk: 24, viewChunks: 1, pondThreshold: 1.05, reedBand: 0.22, fieldThreshold: 0.55, candidates: 110,
-             startBloom: 0.33, bloomRadius: 7, bloomPerSeed: 0.55, bloomRate: 0.5, seedsPerChunk: [3, 5] },
+             startBloom: 0.42, bloomRadius: 7, bloomPerSeed: 0.55, bloomRate: 0.5, seedsPerChunk: [3, 5] },
     breeze: { amp: 0.05, k: 0.35, speed: 0.9, gustAmp: 0.13, gustSpeed: 2.2, gustPeriod: 40, gustWidth: 5 },
     ripple: { speed: 2.4, life: 4.5, band: 0.9, push: 0.35, lift: 0.1, bigSlots: 4, smallSlots: 8 },
     player: { speed: 1.25, turn: 1.8, lookTurn: 0.0055, lookPitch: 0.004, eye: 0.3, waterRippleEvery: 0.5, collectRadius: 0.42, pulseAmp: 0.7 },
     camera: { fov: 66, near: 0.03, far: 80, fogNear: 9, fogFar: 32, third: { dist: 1.55, height: 0.7, look: 0.28 }, pitchMin: -0.55, pitchMax: 0.6 },
     seeds: { minY: 0.12, maxY: 0.55, size: 0.2, glow: 0.7 },
-    // Texture atlas regions in pixels on a 1024 canvas: [x, y, w, h].
-    atlas: { size: 1024, head: [0, 0, 512, 512], bud: [512, 0, 256, 256], lily: [768, 0, 256, 256], leaf: [512, 256, 512, 256], grass: [512, 512, 256, 512], stem: [896, 512, 128, 512] },
+    // Looks to compare (switch with ?style=): size scales plants, density multiplies how many, wild = hand-drawn irregularity.
+    styles: { lush: { size: 1.5, density: 2.2, wild: 0.6 }, overgrown: { size: 2.0, density: 3.4, wild: 0.85 }, towering: { size: 3.0, density: 1.9, wild: 1.0 } },
+    style: 'lush',
+    // Texture atlas regions in pixels on a 2048 canvas: [x, y, w, h].
+    atlas: { size: 2048, bloom: [0, 0, 512, 512], pinwheel: [512, 0, 512, 512], lily: [1024, 0, 512, 512], plume: [1536, 0, 512, 512],
+             leaf: [0, 512, 1024, 384], frond: [1024, 512, 1024, 384], grass: [0, 896, 384, 1152], stem: [384, 896, 128, 1152] },
     // Music: key/mode + chord-tone melody, ported in miniature from the jam band (leftbrain847/sound).
     // Notes sound the instant a seed is touched: no beat grid, no percussion. Timbres are placeholders.
     music: { keyPc: 2, mode: 'major', progression: ['I', 'vi', 'IV', 'ii', 'I', 'iii', 'IV', 'V'], chordSecsMin: 16, chordSecsMax: 30,
@@ -105,20 +111,33 @@ const FlowerCore = (() => {
   }
 
   // ---- world: deterministic chunks ----
+  const style = () => CONFIG.styles[CONFIG.style];
+  function setStyle(name) { if (CONFIG.styles[name]) CONFIG.style = name; return CONFIG.style; }
   function generateChunk(cx, cz) {
-    const W = CONFIG.world, C = W.chunk, r = rng(hash(W.seed, cx, cz)), plants = [], seeds = [];
-    for (let i = 0; i < W.candidates; i++) {
+    const W = CONFIG.world, S = style(), C = W.chunk, r = rng(hash(W.seed, cx, cz)), plants = [], seeds = [];
+    const sz = S.size, wild = S.wild, jit = (a = 1) => 1 + (r() - 0.5) * wild * a;
+    const N = Math.round(W.candidates * S.density);
+    const mkLeaves = (h, n, big) => {
+      const leaves = [];
+      for (let k = 0; k < n; k++) leaves.push({ u: 0.08 + k / n * 0.6 + r() * 0.1, az: r() * 6.28, len: h * (0.3 + r() * 0.25) * jit(), w: (0.12 + r() * 0.12) * (big ? 1.7 : 1) * Math.sqrt(sz) * jit(),
+        rise: 0.3 + r() * 0.6, droop: 0.25 + r() * 0.6 * (0.5 + wild), twist: (r() - 0.5) * 1.4, wave: wild * (0.04 + r() * 0.1), ph: r() * 6.28, tex: r() < 0.55 ? 'leaf' : 'frond' });
+      return leaves;
+    };
+    for (let i = 0; i < N; i++) {
       const x = cx * C + r() * C, z = cz * C + r() * C, zone = zoneAt(x, z), id = `${cx},${cz}:${i}`, roll = r();
-      if (zone === 'pond') { if (roll < 0.3) plants.push({ id, kind: 'lily', x, z, rad: 0.35 + r() * 0.55, rot: r() * 6.28, bloomHead: r() < 0.3 }); }
-      else if (zone === 'shore') { if (roll < 0.9) plants.push({ id, kind: 'reeds', x, z, blades: 3 + Math.floor(r() * 3), h: 1.0 + r() * 1.1, az: r() * 6.28 }); }
-      else if (zone === 'field') { if (roll < 0.9) plants.push({ id, kind: 'tuft', x, z, blades: 4 + Math.floor(r() * 3), h: 0.55 + r() * 0.95, az: r() * 6.28 }); }
-      else if (roll < 0.26) {
-        const big = r() < 0.68, h = big ? 1.3 + r() * 1.9 : 0.6 + r() * 0.6;
-        const leaves = []; const nl = 2 + Math.floor(r() * 3);
-        for (let k = 0; k < nl; k++) leaves.push({ u: 0.12 + k / nl * 0.55 + r() * 0.08, az: r() * 6.28, len: h * (0.28 + r() * 0.2), w: 0.1 + r() * 0.1 * (big ? 1.6 : 1), rise: 0.35 + r() * 0.5, droop: 0.3 + r() * 0.5, twist: (r() - 0.5) * 1.2 });
-        plants.push({ id, kind: big ? 'flower' : 'bud', x, z, h, lx: (r() - 0.5) * h * 0.5, lz: (r() - 0.5) * h * 0.5, ph: r() * 6.28, wig: 0.03 + r() * 0.06,
-                      stemW: big ? 0.05 + r() * 0.03 : 0.03, rot: r() * 3.14, headR: big ? 0.5 + r() * 0.75 : 0.16 + r() * 0.16, az: r() * 6.28, el: 0.35 + r() * 0.75, leaves });
-      } else if (roll < 0.62) plants.push({ id, kind: 'tuft', x, z, blades: 3 + Math.floor(r() * 2), h: 0.35 + r() * 0.45, az: r() * 6.28 });
+      if (zone === 'pond') { if (roll < 0.28) plants.push({ id, kind: 'lily', x, z, rad: (0.35 + r() * 0.55) * Math.sqrt(sz) * jit(), sq: jit(0.6), rot: r() * 6.28, bloomHead: r() < 0.3 }); }
+      else if (zone === 'shore') { if (roll < 0.9) plants.push({ id, kind: 'reeds', x, z, blades: 3 + Math.floor(r() * 4), h: (1.0 + r() * 1.2) * sz, az: r() * 6.28, wild }); }
+      else if (zone === 'field') {
+        if (roll < 0.12) plants.push({ id, kind: 'plume', x, z, h: (0.8 + r() * 1.2) * sz, n: 2 + Math.floor(r() * 3), az: r() * 6.28, w: (0.35 + r() * 0.25) * sz, wild, ph: r() * 6.28 });
+        else if (roll < 0.9) plants.push({ id, kind: 'tuft', x, z, blades: 4 + Math.floor(r() * 4), h: (0.55 + r() * 1.0) * sz, az: r() * 6.28, wild });
+      } else if (roll < 0.2) {
+        const big = r() < 0.7, h = (big ? 1.3 + r() * 1.9 : 0.6 + r() * 0.7) * sz;
+        plants.push({ id, kind: big ? 'flower' : 'bud', x, z, h, lx: (r() - 0.5) * h * 0.6 * jit(), lz: (r() - 0.5) * h * 0.6 * jit(), ph: r() * 6.28, wig: (0.03 + r() * 0.08) * sz * (0.5 + wild),
+          stemW: (big ? 0.05 + r() * 0.03 : 0.03) * Math.sqrt(sz), rot: r() * 3.14, headR: (big ? 0.5 + r() * 0.75 : 0.18 + r() * 0.18) * sz * jit(0.8),
+          sq: jit(0.7), cup: (r() - 0.3) * 0.5 * wild, wob: wild * 0.12, az: r() * 6.28, el: 0.25 + r() * 0.85, leaves: mkLeaves(h, 3 + Math.floor(r() * 4), big) });
+      } else if (roll < 0.28) plants.push({ id, kind: 'plume', x, z, h: (0.9 + r() * 1.4) * sz, n: 2 + Math.floor(r() * 3), az: r() * 6.28, w: (0.35 + r() * 0.3) * sz, wild, ph: r() * 6.28 });
+      else if (roll < 0.46) plants.push({ id, kind: 'fronds', x, z, leaves: mkLeaves(0.9 * sz * jit(), 3 + Math.floor(r() * 3), true).map(l => ({ ...l, u: 0, rise: 0.5 + r() * 0.7 })) });
+      else if (roll < 0.7) plants.push({ id, kind: 'tuft', x, z, blades: 3 + Math.floor(r() * 3), h: (0.35 + r() * 0.5) * sz, az: r() * 6.28, wild });
     }
     const ns = range(r, W.seedsPerChunk);
     for (let i = 0; i < ns; i++) seeds.push({ id: `${cx},${cz}:s${i}`, x: cx * C + r() * C, z: cz * C + r() * C, y: CONFIG.seeds.minY + r() * (CONFIG.seeds.maxY - CONFIG.seeds.minY), ph: r() * 6.28 });
@@ -164,6 +183,29 @@ const FlowerCore = (() => {
     const side = [-Math.sin(az + twist), 0, Math.cos(az + twist)];
     strip(b, spine, side, hw, rect, (u, sg) => [(sg + 1) / 2, 1 - u], u => Math.pow(u, 1.5), flo, bloom);
   }
+  // A flower head as a slightly cupped, wavy, squashed disc (never a perfect flat card).
+  function head(b, c, n, R, rect, o, sway, bloom) {
+    const [ua, va] = facingBasis(n), G = 5, base = vcount(b), sq = o.sq || 1, cup = o.cup || 0, wob = o.wob || 0, ph = o.ph || 0;
+    for (let j = 0; j <= G; j++) for (let i = 0; i <= G; i++) {
+      const s = i / G, t = j / G, a = (s * 2 - 1), e = (1 - t * 2), d2 = a * a + e * e, ang = Math.atan2(e, a);
+      const off = cup * R * d2 + wob * R * Math.sin(ang * 3 + ph) * Math.sqrt(d2);
+      const p = add(add(c, add(scale(ua, a * R * sq), scale(va, e * R / sq))), scale(n, off));
+      b.pos.push(p[0], p[1], p[2]); b.uv.push(...atlasUV(rect, s, t)); b.motion.push(sway, 0); b.bloom.push(bloom);
+    }
+    for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) { const k = base + j * (G + 1) + i; b.idx.push(k, k + G + 1, k + 1, k + 1, k + G + 1, k + G + 2); }
+  }
+  function leafStrip(b, base, lf, sway0, bloom) {
+    const A = CONFIG.atlas, dir = norm([Math.cos(lf.az) * Math.cos(lf.rise), Math.sin(lf.rise), Math.sin(lf.az) * Math.cos(lf.rise)]);
+    const hs = [-Math.sin(lf.az), 0, Math.cos(lf.az)], M = 12, pts = [], sides = [];
+    for (let i = 0; i <= M; i++) {
+      const v = i / M, tw = lf.twist * (0.4 + v);
+      const side = norm(add(scale(hs, Math.cos(tw)), scale(cross(dir, hs), Math.sin(tw))));
+      let p = add(add(base, scale(dir, lf.len * v)), [0, -lf.droop * lf.len * v * v * (1 + v * 0.6), 0]);
+      p = add(p, scale(side, Math.sin(v * 6.2 + lf.ph) * lf.wave * lf.len));
+      pts.push(p); sides.push(side);
+    }
+    strip(b, pts, u => sides[Math.round(u * M)], lf.w, lf.tex === 'frond' ? A.frond : A.leaf, (v, sg) => [v, (sg + 1) / 2], v => sway0 + v * 0.5, 0, bloom);
+  }
   function buildPlant(b, p, bloom) {
     const A = CONFIG.atlas;
     if (p.kind === 'flower' || p.kind === 'bud') {
@@ -171,24 +213,29 @@ const FlowerCore = (() => {
       for (let i = 0; i <= N; i++) { const u = i / N; spine.push([p.x + p.lx * u * u + Math.sin(u * 3 + p.ph) * p.wig * u, p.h * u, p.z + p.lz * u * u + Math.cos(u * 2.5 + p.ph) * p.wig * u]); }
       const sw = u => Math.pow(u, 1.4);
       for (const a of [p.rot, p.rot + Math.PI / 2]) strip(b, spine, [Math.cos(a), 0, Math.sin(a)], p.stemW, A.stem, (u, sg) => [(sg + 1) / 2, 1 - u], sw, 0, bloom);
-      for (const lf of p.leaves) {
-        const base = spine[Math.round(lf.u * N)], dir = norm([Math.cos(lf.az) * Math.cos(lf.rise), Math.sin(lf.rise), Math.sin(lf.az) * Math.cos(lf.rise)]);
-        const pts = []; for (let i = 0; i <= 8; i++) { const v = i / 8; pts.push(add(add(base, scale(dir, lf.len * v)), [0, -lf.droop * lf.len * v * v, 0])); }
-        const hs = [-Math.sin(lf.az), 0, Math.cos(lf.az)], side = norm(add(scale(hs, Math.cos(lf.twist)), scale(cross(dir, hs), Math.sin(lf.twist))));
-        const s0 = sw(lf.u);
-        strip(b, pts, side, lf.w, A.leaf, (v, sg) => [v, (sg + 1) / 2], v => s0 + v * 0.4, 0, bloom);
-      }
-      const n = [Math.cos(p.az) * Math.cos(p.el), Math.sin(p.el), Math.sin(p.az) * Math.cos(p.el)], [ua, va] = facingBasis(n);
-      card(b, add(spine[N], scale(n, 0.02)), p.headR, ua, va, p.kind === 'flower' ? A.head : A.bud, 1, 0, bloom);
+      for (const lf of p.leaves) leafStrip(b, spine[Math.round(lf.u * N)], lf, sw(lf.u), bloom);
+      const n = norm([Math.cos(p.az) * Math.cos(p.el), Math.sin(p.el), Math.sin(p.az) * Math.cos(p.el)]);
+      head(b, add(spine[N], scale(n, 0.02)), n, p.headR, p.kind === 'flower' ? A.bloom : A.pinwheel, p, 1, bloom);
     } else if (p.kind === 'tuft' || p.kind === 'reeds') {
-      const k = p.blades, thin = p.kind === 'reeds' ? 0.5 : 1;
+      const k = p.blades, thin = p.kind === 'reeds' ? 0.55 : 1, wild = p.wild ?? 0.5;
       for (let i = 0; i < k; i++) {
-        const az = p.az + i / k * 6.283, f = 0.7 + 0.3 * Math.sin(i * 2.3 + p.x);
-        blade(b, p.x + Math.cos(az) * 0.05, p.z + Math.sin(az) * 0.05, az, p.h * 0.35 * f, p.h * f, 0.1 * thin + 0.03 * f, A.grass, 0, bloom, 0.5);
+        const az = p.az + i / k * 6.283 + Math.sin(i * 5.1 + p.x) * wild, f = 0.65 + 0.35 * Math.sin(i * 2.3 + p.x) * (0.5 + wild);
+        blade(b, p.x + Math.cos(az) * 0.05, p.z + Math.sin(az) * 0.05, az, p.h * (0.3 + 0.25 * wild) * f, p.h * f, (0.1 * thin + 0.04 * f) * Math.sqrt(p.h), A.grass, 0, bloom, 0.5 + wild * Math.sin(i * 3.7));
       }
+    } else if (p.kind === 'plume') {
+      // the plate's tulip/feather plumes: several curling tongues fanning up from one base
+      for (let i = 0; i < p.n; i++) {
+        const az = p.az + (i - (p.n - 1) / 2) * 0.6, lean = p.h * (0.25 + 0.25 * Math.abs(i - (p.n - 1) / 2)) * (0.6 + p.wild), M = 9, spine = [];
+        for (let k = 0; k <= M; k++) { const u = k / M, curl = Math.sin(u * 2.6 + p.ph + i) * 0.15 * p.wild * p.h; spine.push([p.x + Math.cos(az) * (lean * u * u + curl), p.h * (0.95 + 0.1 * Math.sin(i * 3)) * u, p.z + Math.sin(az) * (lean * u * u + curl)]); }
+        const side = [-Math.sin(az + 0.6), 0, Math.cos(az + 0.6)];
+        strip(b, spine, side, p.w * (0.8 + 0.3 * Math.sin(i * 2.1)), A.plume, (u, sg) => [(sg + 1) / 2, 1 - u], u => Math.pow(u, 1.3), 0, bloom);
+      }
+    } else if (p.kind === 'fronds') {
+      for (const lf of p.leaves) leafStrip(b, [p.x, 0.02, p.z], lf, 0.05, bloom);
     } else if (p.kind === 'lily') {
-      card(b, [p.x, 0.02, p.z], p.rad, [Math.cos(p.rot), 0, Math.sin(p.rot)], [-Math.sin(p.rot), 0, Math.cos(p.rot)], A.lily, 0.15, 1, bloom);
-      if (p.bloomHead) card(b, [p.x + 0.05, 0.12, p.z], p.rad * 0.45, [Math.cos(p.rot), 0.25, Math.sin(p.rot)], [-Math.sin(p.rot), 0.2, Math.cos(p.rot)].map((v, i) => i === 1 ? 0.9 : v * 0.45), A.bud, 0.2, 1, bloom);
+      head(b, [p.x, 0.02, p.z], [0, 1, 0], p.rad, A.lily, { sq: p.sq, cup: -0.08, wob: 0.05, ph: p.rot }, 0.15, bloom);
+      for (let i = vcount(b) - 36; i < vcount(b); i++) b.motion[i * 2 + 1] = 1; // lily pads float
+      if (p.bloomHead) head(b, [p.x + 0.05, 0.14, p.z], norm([0.2, 1, 0.1]), p.rad * 0.45, A.pinwheel, { cup: 0.2, wob: 0.1, ph: p.rot }, 0.2, bloom);
     }
   }
   // Merge a chunk's plants into one buffer; ranges[i] = [firstVertex, vertexCount] for per-plant bloom updates.
@@ -203,7 +250,7 @@ const FlowerCore = (() => {
     for (const a of [0, Math.PI / 2]) strip(b, spine, [Math.cos(a), 0, Math.sin(a)], 0.018, A.stem, (u, sg) => [(sg + 1) / 2, 1 - u], u => u * 0.4, 0, 1);
     for (const sg of [-1, 1]) { const pts = []; for (let i = 0; i <= 6; i++) { const v = i / 6; pts.push([sg * 0.12 * v, 0.06 + 0.08 * v - 0.06 * v * v, -0.02]); } strip(b, pts, [0, 0.3, 1], 0.035, A.leaf, (v, s) => [v, (s + 1) / 2], () => 0.2, 0, 1); }
     const n = norm([0, 0.55, 1]), [ua, va] = facingBasis(n);
-    card(b, add(spine[6], scale(n, 0.01)), 0.1, ua, va, A.head, 0.5, 0, 1);
+    card(b, add(spine[6], scale(n, 0.01)), 0.1, ua, va, A.bloom, 0.5, 0, 1);
     return { pos: new Float32Array(b.pos), uv: new Float32Array(b.uv), motion: new Float32Array(b.motion), bloom: new Float32Array(b.bloom), idx: new Uint32Array(b.idx) };
   }
 
@@ -247,7 +294,7 @@ const FlowerCore = (() => {
   }
   const midiHz = m => 440 * Math.pow(2, (m - 69) / 12);
 
-  return { CONFIG, mod, clamp, rng, hash, pondValue, fieldValue, isWater, zoneAt, breeze, rippleField, addRipple, generateChunk, chunkGeometry, playerGeometry, applyCollect, seedReached,
+  return { CONFIG, setStyle, mod, clamp, rng, hash, pondValue, fieldValue, isWater, zoneAt, breeze, rippleField, addRipple, generateChunk, chunkGeometry, playerGeometry, applyCollect, seedReached,
            MODES, scalePcs, romanChord, rankInterval, nearestPitch, seedNote, voicePad, midiHz };
 })();
 </script>
@@ -255,8 +302,9 @@ const FlowerCore = (() => {
 <script>
 (() => {
   const C = FlowerCore, CFG = C.CONFIG, P = CFG.palette, T = window.THREE;
+  C.setStyle(new URLSearchParams(location.search).get('style') || CFG.style);
   const $ = id => document.getElementById(id);
-  const beginEl = $('begin'), viewEl = $('view'), muteEl = $('mute'), stickEl = $('stick'), knobEl = $('knob'), msgEl = $('msg');
+  const beginEl = $('begin'), lookEl = $('look'), viewEl = $('view'), muteEl = $('mute'), stickEl = $('stick'), knobEl = $('knob'), msgEl = $('msg');
   const v3 = hex => { const n = parseInt(hex.slice(1), 16); return new T.Vector3(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255); };
 
   // ---------- renderer ----------
@@ -271,65 +319,98 @@ const FlowerCore = (() => {
 
   // ---------- plate-style texture atlas (cobalt ink on paper; transparent elsewhere) ----------
   function makeAtlas() {
+    // Hand-drawn feel: every edge wobbles, every stroke swells and thins, spacing is uneven. Seeded, so it is stable.
     const A = CFG.atlas, cv = document.createElement('canvas'); cv.width = cv.height = A.size;
     const g = cv.getContext('2d'); g.lineCap = 'round'; g.lineJoin = 'round';
-    const ink = P.ink, paper = P.paper;
-    const shape = (pts) => { g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); };
-    // big scalloped flower head
-    (function head() {
-      const [x0, y0, w] = A.head, cx = x0 + w / 2, cy = y0 + w / 2, R = w / 2 - 10, petals = 6;
-      const rr = a => R * (0.82 + 0.18 * Math.abs(Math.cos(petals * a / 2)));
-      const pts = []; for (let i = 0; i < 160; i++) { const a = i / 160 * 6.2832; pts.push([cx + Math.cos(a) * rr(a), cy + Math.sin(a) * rr(a)]); }
-      shape(pts); g.fillStyle = paper; g.fill(); g.strokeStyle = ink; g.lineWidth = 9; g.stroke();
-      g.lineWidth = 6;
-      for (let k = 0; k < 54; k++) { const a = k / 54 * 6.2832, r = rr(a) * 0.95; g.beginPath(); g.moveTo(cx, cy); g.quadraticCurveTo(cx + Math.cos(a + 0.55) * r * 0.55, cy + Math.sin(a + 0.55) * r * 0.55, cx + Math.cos(a) * r, cy + Math.sin(a) * r); g.stroke(); }
-      g.lineWidth = 11;
-      for (let k = 0; k < petals; k++) { const a = (k + 0.5) / petals * 6.2832, r = rr(a); g.beginPath(); g.moveTo(cx, cy); g.quadraticCurveTo(cx + Math.cos(a + 0.7) * r * 0.5, cy + Math.sin(a + 0.7) * r * 0.5, cx + Math.cos(a) * r, cy + Math.sin(a) * r); g.stroke(); }
-      g.fillStyle = ink; g.beginPath(); g.arc(cx, cy, 20, 0, 6.2832); g.fill();
+    const ink = P.ink, paper = P.paper, rnd = C.rng(42);
+    const wav = (amp = 1) => { const ph = [rnd() * 6.28, rnd() * 6.28, rnd() * 6.28], f = [2 + rnd() * 2, 5 + rnd() * 3, 11 + rnd() * 5]; return u => amp * (Math.sin(u * f[0] + ph[0]) * 0.55 + Math.sin(u * f[1] + ph[1]) * 0.3 + Math.sin(u * f[2] + ph[2]) * 0.15); };
+    const fillShape = pts => { g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fillStyle = paper; g.fill(); };
+    // a brush stroke: polyline whose width swells and thins
+    function brush(pts, w0) {
+      const wv = wav(0.45); g.strokeStyle = ink;
+      for (let i = 1; i < pts.length; i++) { const u = i / pts.length; g.lineWidth = Math.max(1.5, w0 * (0.85 + wv(u)) * (0.55 + 0.45 * Math.sin(Math.PI * Math.min(1, u * 1.15)))); g.beginPath(); g.moveTo(...pts[i - 1]); g.lineTo(...pts[i]); g.stroke(); }
+    }
+    const outline = (pts, w) => { const c = pts.concat([pts[0]]); brush(c, w); };
+
+    // 1. open bloom (the plate's big right flower): uneven wavy petals, lines streaming into an off-center heart
+    (function bloom() {
+      const [x0, y0, w] = A.bloom, cx = x0 + w / 2, cy = y0 + w / 2, R = w / 2 - 18, petals = 5;
+      const sizes = Array.from({ length: petals }, () => 0.8 + rnd() * 0.25), edge = wav(0.05);
+      const rr = a => { const k = mod2(a / 6.2832 * petals, petals), i = Math.floor(k), fr = k - i; const s0 = sizes[i], s1 = sizes[(i + 1) % petals]; return R * (s0 + (s1 - s0) * fr) * (0.8 + 0.2 * Math.pow(Math.sin(Math.PI * fr), 0.6)) * (1 + edge(a)); };
+      const pts = []; for (let i = 0; i < 220; i++) { const a = i / 220 * 6.2832; pts.push([cx + Math.cos(a) * rr(a), cy + Math.sin(a) * rr(a)]); }
+      fillShape(pts);
+      const hx = cx + R * 0.06, hy = cy - R * 0.04;
+      for (let k = 0; k < 64; k++) {
+        const a = (k + rnd() * 0.6) / 64 * 6.2832, r = rr(a) * (0.9 + rnd() * 0.08), bend = 0.35 + rnd() * 0.35, line = [];
+        for (let i = 0; i <= 18; i++) { const u = i / 18, rad = r * u, ang = a + bend * Math.sin(u * Math.PI) * 0.6; line.push([hx + (cx - hx) * u + Math.cos(ang) * rad, hy + (cy - hy) * u + Math.sin(ang) * rad]); }
+        brush(line, 6 + rnd() * 3);
+      }
+      for (let k = 0; k < petals; k++) { const a = (k + 1) / petals * 6.2832, r = rr(a), line = []; for (let i = 0; i <= 18; i++) { const u = i / 18; line.push([hx + Math.cos(a + 0.5 * Math.sin(u * 3)) * r * u, hy + Math.sin(a + 0.5 * Math.sin(u * 3)) * r * u]); } brush(line, 13); }
+      outline(pts, 11);
+      g.fillStyle = ink; g.beginPath(); g.ellipse(hx, hy, 26, 20, 0.4, 0, 6.2832); g.fill();
     })();
-    // round bud with spiral strokes
-    (function bud() {
-      const [x0, y0, w] = A.bud, cx = x0 + w / 2, cy = y0 + w / 2, R = w / 2 - 8;
-      g.beginPath(); g.arc(cx, cy, R, 0, 6.2832); g.fillStyle = paper; g.fill(); g.strokeStyle = ink; g.lineWidth = 7; g.stroke();
-      g.lineWidth = 5;
-      for (let k = 0; k < 20; k++) { const a = k / 20 * 6.2832; g.beginPath(); g.moveTo(cx, cy); g.quadraticCurveTo(cx + Math.cos(a + 0.9) * R * 0.6, cy + Math.sin(a + 0.9) * R * 0.6, cx + Math.cos(a) * R * 0.97, cy + Math.sin(a) * R * 0.97); g.stroke(); }
-      g.fillStyle = ink; g.beginPath(); g.arc(cx, cy, 9, 0, 6.2832); g.fill();
+    // 2. pinwheel (the plate's small top flower): wobbly round, S-curved swirl strokes
+    (function pinwheel() {
+      const [x0, y0, w] = A.pinwheel, cx = x0 + w / 2, cy = y0 + w / 2, R = w / 2 - 20, e = wav(0.06);
+      const pts = []; for (let i = 0; i < 160; i++) { const a = i / 160 * 6.2832; pts.push([cx + Math.cos(a) * R * (1 + e(a)), cy + Math.sin(a) * R * (1 + e(a))]); }
+      fillShape(pts);
+      for (let k = 0; k < 26; k++) { const a = (k + rnd() * 0.5) / 26 * 6.2832, line = []; for (let i = 0; i <= 16; i++) { const u = i / 16; const ang = a + 1.1 * u - 0.5 * u * u; line.push([cx + Math.cos(ang) * R * 0.96 * u, cy + Math.sin(ang) * R * 0.96 * u]); } brush(line, 8 + rnd() * 4); }
+      outline(pts, 12);
+      g.fillStyle = ink; g.beginPath(); g.arc(cx, cy, 16, 0, 6.2832); g.fill();
     })();
-    // lily pad: round leaf with a notch, straight radiating veins
+    // 3. lily pad: irregular round with a notch, gently curved veins
     (function lily() {
-      const [x0, y0, w] = A.lily, cx = x0 + w / 2, cy = y0 + w / 2, R = w / 2 - 8;
-      g.beginPath(); g.moveTo(cx, cy); g.arc(cx, cy, R, 0.3, 6.2832 - 0.05); g.closePath(); g.fillStyle = paper; g.fill(); g.strokeStyle = ink; g.lineWidth = 7; g.stroke();
-      g.lineWidth = 4;
-      for (let k = 1; k < 30; k++) { const a = 0.3 + k / 30 * (6.2832 - 0.35); g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.cos(a) * R * 0.95, cy + Math.sin(a) * R * 0.95); g.stroke(); }
+      const [x0, y0, w] = A.lily, cx = x0 + w / 2, cy = y0 + w / 2, R = w / 2 - 16, e = wav(0.05);
+      const pts = [[cx, cy]]; for (let i = 0; i <= 140; i++) { const a = 0.32 + i / 140 * (6.2832 - 0.4); pts.push([cx + Math.cos(a) * R * (1 + e(a)), cy + Math.sin(a) * R * (1 + e(a))]); }
+      fillShape(pts);
+      for (let k = 1; k < 34; k++) { const a = 0.32 + (k + rnd() * 0.4) / 34 * (6.2832 - 0.4), line = []; for (let i = 0; i <= 10; i++) { const u = i / 10; line.push([cx + Math.cos(a + 0.15 * Math.sin(u * 3)) * R * 0.95 * u * (1 + e(a)), cy + Math.sin(a + 0.15 * Math.sin(u * 3)) * R * 0.95 * u * (1 + e(a))]); } brush(line, 6); }
+      outline(pts, 10);
     })();
-    // leaf: parallel strokes meeting at base (left) and tip (right)
-    (function leaf() {
-      const [x0, y0, w, h] = A.leaf, cy = y0 + h / 2, L = w - 16, hw = u => (h / 2 - 10) * Math.pow(Math.sin(Math.PI * u), 0.75) * (1 - 0.2 * u);
-      const at = (u, v, k = 0) => [x0 + 8 + u * L, cy + v * hw(u) + Math.sin(u * 9 + k) * 2.5];
+    // 4. plume (the plate's tulip/feather): curling tongues of parallel strokes, base at the bottom
+    (function plume() {
+      const [x0, y0, w, h] = A.plume, bx = x0 + w / 2, by = y0 + h - 10, L = h - 30;
+      const hw = u => (w / 2 - 30) * Math.pow(Math.sin(Math.PI * (0.1 + 0.9 * u)), 0.7) * (0.65 + 0.35 * u), sway = wav(30);
+      const at = (u, v) => [bx + sway(u) * u + v * hw(u) + 50 * u * u * u * Math.sign(v + 0.001) * Math.abs(v), by - u * L * (1 - 0.12 * Math.abs(v) * u)];
       const pts = []; for (let i = 0; i <= 60; i++) pts.push(at(i / 60, -1)); for (let i = 60; i >= 0; i--) pts.push(at(i / 60, 1));
-      shape(pts); g.fillStyle = paper; g.fill(); g.strokeStyle = ink; g.lineWidth = 7; g.stroke();
-      g.lineWidth = 5;
-      for (let k = 0; k < 11; k++) { const v = -0.82 + 1.64 * k / 10; g.beginPath(); for (let i = 0; i <= 60; i++) { const [x, y] = at(i / 60, v, k); i ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); }
+      fillShape(pts);
+      for (let k = 0; k < 12; k++) { const v = -0.9 + 1.8 * (k + rnd() * 0.4) / 11.4, line = []; for (let i = 0; i <= 40; i++) line.push(at(i / 40, v)); brush(line, 7 + rnd() * 3); }
+      outline(pts, 10);
     })();
-    // grass blade: tall feather, base at bottom
+    // 5. broad leaf: wavy edge, uneven parallel strokes, tip curls
+    function longLeaf(rect, pinch, lines, wid) {
+      const [x0, y0, w, h] = rect, cy = y0 + h / 2, L = w - 30, ew = wav(0.08), sway = wav(h * 0.12);
+      const hw = u => (h / 2 - 24) * wid * Math.pow(Math.sin(Math.PI * u), 0.7) * (1 - 0.25 * u) * (1 - pinch * Math.exp(-Math.pow((u - 0.45) / 0.12, 2))) * (1 + ew(u * 6));
+      const at = (u, v, k = 0) => [x0 + 14 + u * L, cy + sway(u) + v * hw(u) + Math.sin(u * 10 + k) * 2.5 - 40 * Math.pow(u, 5)];
+      const pts = []; for (let i = 0; i <= 80; i++) pts.push(at(i / 80, -1)); for (let i = 80; i >= 0; i--) pts.push(at(i / 80, 1));
+      fillShape(pts);
+      for (let k = 0; k < lines; k++) { const v = -0.85 + 1.7 * (k + rnd() * 0.5) / (lines - 0.5), line = []; for (let i = 0; i <= 50; i++) line.push(at(i / 50, v, k)); brush(line, 7 + rnd() * 3); }
+      outline(pts, 9);
+    }
+    longLeaf(A.leaf, 0, 12, 1);
+    longLeaf(A.frond, 0.75, 9, 0.85);   // the plate's twisting ribbon: pinches at its waist
+    // 6. grass blade: tall wavy feather
     (function grass() {
-      const [x0, y0, w, h] = A.grass, L = h - 16, hw = u => (w / 2 - 12) * Math.pow(Math.sin(Math.PI * (0.12 + 0.88 * u)), 0.8);
-      const at = (u, v, k = 0) => [x0 + w / 2 + 26 * u * u + v * hw(u) + Math.sin(u * 8 + k) * 2, y0 + h - 8 - u * L];
-      const pts = []; for (let i = 0; i <= 60; i++) pts.push(at(i / 60, -1)); for (let i = 60; i >= 0; i--) pts.push(at(i / 60, 1));
-      shape(pts); g.fillStyle = paper; g.fill(); g.strokeStyle = ink; g.lineWidth = 7; g.stroke();
-      g.lineWidth = 5;
-      for (let k = 0; k < 7; k++) { const v = -0.75 + 1.5 * k / 6; g.beginPath(); for (let i = 0; i <= 60; i++) { const [x, y] = at(i / 60, v, k); i ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); }
+      const [x0, y0, w, h] = A.grass, L = h - 30, sway = wav(40), hw = u => (w / 2 - 24) * Math.pow(Math.sin(Math.PI * (0.1 + 0.9 * u)), 0.75);
+      const at = (u, v, k = 0) => [x0 + w / 2 + sway(u) * u + 50 * u * u + v * hw(u) + Math.sin(u * 9 + k) * 2, y0 + h - 12 - u * L];
+      const pts = []; for (let i = 0; i <= 80; i++) pts.push(at(i / 80, -1)); for (let i = 80; i >= 0; i--) pts.push(at(i / 80, 1));
+      fillShape(pts);
+      for (let k = 0; k < 8; k++) { const v = -0.8 + 1.6 * (k + rnd() * 0.5) / 7.5, line = []; for (let i = 0; i <= 50; i++) line.push(at(i / 50, v, k)); brush(line, 7 + rnd() * 2); }
+      outline(pts, 9);
     })();
-    // stem ribbon: ink edge | paper | ink center line | paper | ink edge
+    // 7. stem ribbon: wobbly bands, ink | paper | ink line | paper | ink
     (function stem() {
-      const [x0, y0, w, h] = A.stem;
-      [[0, 18, ink], [18, 56, paper], [56, 72, ink], [72, 110, paper], [110, 128, ink]].forEach(([a, b, c]) => { g.fillStyle = c; g.fillRect(x0 + a * w / 128, y0, (b - a) * w / 128, h); });
+      const [x0, y0, w, h] = A.stem, e = wav(3);
+      for (let y = 0; y < h; y += 4) {
+        const o = e(y / h * 8);
+        [[0, 18, ink], [18, 56, paper], [56 + o * 0.5, 72 + o * 0.5, ink], [72, 110, paper], [110, 128, ink]].forEach(([a, b, c]) => { g.fillStyle = c; g.fillRect(x0 + a * w / 128, y0 + y, (b - a) * w / 128, 4); });
+      }
     })();
     const tex = new T.CanvasTexture(cv);
     tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
     tex.generateMipmaps = true; tex.minFilter = T.LinearMipmapLinearFilter;
     return tex;
   }
+  function mod2(n, m) { return ((n % m) + m) % m; }
   const atlas = makeAtlas();
 
   // ---------- shaders: one displacement field (breeze + ripples) flows through every stroke ----------
@@ -564,6 +645,13 @@ const FlowerCore = (() => {
   function pulse() { ripple(true, player.x, player.z, CFG.player.pulseAmp); audio.pulse(); }
   function toggleView() { state.view = state.view === 'third' ? 'first' : 'third'; viewEl.textContent = state.view === 'third' ? 'first person' : 'behind'; }
   viewEl.addEventListener('click', toggleView);
+  // Compare looks in place: regenerate the world around you with the next style preset.
+  function nextLook() {
+    const names = Object.keys(CFG.styles), name = C.setStyle(names[(names.indexOf(CFG.style) + 1) % names.length]);
+    for (const ch of chunks.values()) { scene.remove(ch.mesh); ch.mesh.geometry.dispose(); }
+    chunks.clear(); updateChunks(); lookEl.textContent = 'look: ' + name;
+  }
+  lookEl.addEventListener('click', nextLook);
   muteEl.addEventListener('click', () => { muteEl.textContent = audio.toggle() ? 'sound off' : 'sound on'; });
 
   // ---------- update ----------
@@ -649,12 +737,12 @@ const FlowerCore = (() => {
   })();
 
   beginEl.addEventListener('click', () => {
-    state.started = true; beginEl.classList.add('gone'); viewEl.hidden = false;
+    state.started = true; beginEl.classList.add('gone'); viewEl.hidden = false; lookEl.hidden = false; lookEl.textContent = 'look: ' + CFG.style;
     if (audio.start()) muteEl.hidden = false;
     say('wander. the seeds are singing.', 4500);
   });
 
-  window.__flower = { state, player, chunks, ripples, pulse, toggleView, collected, renderer }; // for tests and tinkering
+  window.__flower = { state, player, chunks, ripples, pulse, toggleView, nextLook, collected, renderer }; // for tests and tinkering
   (function spawn() { for (let r = 0; r < 200; r += 0.5) for (let a = 0; a < 6.28; a += 0.3) { const x = 2 + Math.cos(a) * r, z = 2 + Math.sin(a) * r; if (C.zoneAt(x, z) === 'meadow' && C.pondValue(x, z) < W.pondThreshold - 0.4) { player.x = x; player.z = z; return; } } })();
   updateChunks();
   camera.position.set(player.x - Math.sin(player.h) * 1.5, 0.7, player.z - Math.cos(player.h) * 1.5);
