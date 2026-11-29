@@ -1,8 +1,8 @@
 # Read nightly by leftbrain847/index. /new-project fills this in; edit any time.
 theme: ""             # one of the index's config.themes
 tags: []              # from the index's config.tags; new tags lowercase_with_underscores
-what: "Zen flow-state game: drift as a flower through plate-painted ecosystems, gathering seeds that sing in key" # one line on what this is
-next: "Light breeze puzzles (focus mode 3); seeds build a remembered melody; second ecosystem" # the next step
+what: "Zen open-world wanderer for phones: a small flower among giant plate-painted meadows, fields and ponds; ripples flow through everything" # one line on what this is
+next: "UAT feel on a phone; light breeze puzzles (focus mode 3); seeds build a remembered melody" # the next step
 active: false         # true pulls this repo's tasks into J's queue
 public: false         # informational; each sprint day's snapshot decides publishing
 settings_done: false  # J sets the repo settings listed in CLAUDE.md, then this flips to true

@@ -1,4 +1,4 @@
-// Runs the game's pure core (the <script id="flower-core"> block in index.html) headless, no browser needed.
+// Runs the game's pure core (the <script id="flower-core"> block in index.html) headless: no browser, no WebGL.
 import { test } from 'node:test';
 import assert from 'node:assert';
 import { readFileSync } from 'node:fs';
@@ -9,8 +9,9 @@ const src = html.match(/<script id="flower-core">([\s\S]*?)<\/script>/)[1];
 const sandbox = {};
 vm.runInNewContext(src + '\nglobalThis.FlowerCore = FlowerCore;', sandbox);
 const C = sandbox.FlowerCore;
-const M = C.CONFIG.music;
+const M = C.CONFIG.music, W = C.CONFIG.world;
 
+// ---- music (key/mode logic from the jam band) ----
 test('diatonic chords stay inside the key and mode', () => {
   const scale = new Set(C.scalePcs(M.keyPc, M.mode));
   for (const n of M.progression) for (const pc of C.romanChord(n, M.keyPc, M.mode).pcs) assert.ok(scale.has(pc), `${n} ${pc}`);
@@ -22,63 +23,112 @@ test('diatonic chords stay inside the key and mode', () => {
 test('every seed note is a chord tone, in range, and moves melodically', () => {
   const r = C.rng(3);
   for (const n of M.progression) {
-    const ch = C.romanChord(n, M.keyPc, M.mode);
-    let prev = null;
+    const ch = C.romanChord(n, M.keyPc, M.mode); let prev = null;
     for (let i = 0; i < 200; i++) {
       const note = C.seedNote(ch, prev, r(), r, M.leadRange);
-      assert.ok(ch.pcs.includes(C.mod(note, 12)), `${note} not in ${n}`);
-      assert.ok(note >= M.leadRange[0] && note <= M.leadRange[1]);
+      assert.ok(ch.pcs.includes(C.mod(note, 12)) && note >= M.leadRange[0] && note <= M.leadRange[1]);
       if (prev != null) assert.ok(Math.abs(note - prev) <= 14, `leap ${prev}->${note}`);
       prev = note;
     }
   }
 });
 
-test('high seeds sing higher than low seeds on average', () => {
+test('higher seeds sing higher; guide tones rank first', () => {
   const ch = C.romanChord('I', M.keyPc, M.mode), r = C.rng(9);
   const avg = h => { let s = 0; for (let i = 0; i < 300; i++) s += C.seedNote(ch, null, h, r, M.leadRange); return s / 300; };
   assert.ok(avg(0.95) > avg(0.05) + 8);
-});
-
-test('guide tones rank first (3rd, then 7th/9th, then 5th, then root)', () => {
   assert.deepEqual([0, 7, 4, 11].sort((a, b) => C.rankInterval(a) - C.rankInterval(b)), [4, 11, 7, 0]);
 });
 
-test('pad voice-leads by small steps between chords', () => {
+test('pad voice-leads by small steps', () => {
   let v = C.voicePad(null, C.romanChord('I', 2, 'major'), M.padRange, 4);
   for (const n of M.progression.slice(1)) {
     const ch = C.romanChord(n, 2, 'major'), next = C.voicePad(v, ch, M.padRange, 4);
     next.forEach(p => assert.ok(ch.pcs.includes(C.mod(p, 12))));
-    const moved = next.reduce((s, p, i) => s + Math.abs(p - v[i]), 0);
-    assert.ok(moved <= 12, `${n} moved ${moved}`);
+    assert.ok(next.reduce((s, p, i) => s + Math.abs(p - v[i]), 0) <= 12, n);
     v = next;
   }
 });
 
-test('breeze is deterministic, bounded, and ripples push outward', () => {
-  const a = C.displace(300, 200, 5, 1200, []), b = C.displace(300, 200, 5, 1200, []);
-  assert.deepEqual(a, b);
-  const B = C.CONFIG.breeze;
-  for (let t = 0; t < 40; t += 0.37) for (let x = 0; x < 1200; x += 97) {
-    const d = C.displace(x, 300, t, 1200, []);
-    assert.ok(Math.abs(d.dx) <= B.amp + B.gustAmp + 1e-9);
-  }
-  const rp = [{ x: 0, y: 0, age: 0.5 }], rad = 0.5 * C.CONFIG.ripple.speed;
-  const with_ = C.displace(rad, 0, 5, 1200, rp), without = C.displace(rad, 0, 5, 1200, []);
-  assert.ok(with_.dx > without.dx + 5, 'ripple pushes the stroke away from its center');
-  const calm = C.displace(300, 200, 5, 1200, [], { reduced: true });
-  assert.ok(Math.abs(calm.dx) <= Math.abs(a.dx) + 1e-9, 'reduced motion is calmer');
+// ---- world ----
+test('the world has meadows, fields and ponds', () => {
+  const seen = new Set();
+  for (let x = -300; x <= 300; x += 3) for (let z = -300; z <= 300; z += 3) seen.add(C.zoneAt(x, z));
+  for (const z of ['meadow', 'field', 'pond', 'shore']) assert.ok(seen.has(z), z);
 });
 
-test('collecting a seed wakes nearby flowers only, capped at full bloom', () => {
-  const plants = C.generatePlants(1200, 800, 7);
-  assert.deepEqual(plants.map(p => p.x), C.generatePlants(1200, 800, 7).map(p => p.x), 'same seed, same meadow');
-  const p0 = plants[0], hx = p0.x + p0.lean, hy = p0.baseY - p0.height;
-  const before = plants.map(p => p.target);
-  for (let i = 0; i < 10; i++) C.applyCollect(plants, hx, hy);
+test('chunks are deterministic and plants sit in the right zones', () => {
+  const a = C.generateChunk(1, -2), b = C.generateChunk(1, -2);
+  assert.deepEqual(JSON.stringify(a), JSON.stringify(b));
+  let n = 0;
+  for (let cx = -3; cx <= 3; cx++) for (let cz = -3; cz <= 3; cz++) {
+    const ch = C.generateChunk(cx, cz);
+    for (const p of ch.plants) {
+      n++;
+      const z = C.zoneAt(p.x, p.z);
+      if (p.kind === 'lily') assert.equal(z, 'pond'); else if (p.kind === 'reeds') assert.equal(z, 'shore'); else assert.ok(z === 'meadow' || z === 'field', `${p.kind} in ${z}`);
+      assert.ok(p.x >= cx * W.chunk && p.x < (cx + 1) * W.chunk);
+    }
+    assert.ok(ch.seeds.length >= W.seedsPerChunk[0] && ch.seeds.length <= W.seedsPerChunk[1]);
+  }
+  assert.ok(n > 500, `only ${n} plants`);
+});
+
+test('chunk geometry is well-formed: aligned attributes, finite, UVs in the atlas, per-plant ranges', () => {
+  for (const [cx, cz] of [[0, 0], [2, 1], [-1, 3]]) {
+    const ch = C.generateChunk(cx, cz), g = C.chunkGeometry(ch);
+    const nv = g.pos.length / 3;
+    assert.equal(g.uv.length, nv * 2); assert.equal(g.motion.length, nv * 2); assert.equal(g.bloom.length, nv);
+    assert.equal(g.idx.length % 3, 0);
+    for (const v of g.pos) assert.ok(Number.isFinite(v));
+    for (const v of g.uv) assert.ok(v >= 0 && v <= 1);
+    for (const i of g.idx) assert.ok(i < nv);
+    assert.equal(g.ranges.length, ch.plants.length);
+    assert.equal(g.ranges.reduce((s, [, n]) => s + n, 0), nv);
+    assert.ok(nv < 60000, `${nv} vertices is too many for a phone`);
+  }
+  const pg = C.playerGeometry(); assert.equal(pg.uv.length, pg.pos.length / 3 * 2);
+});
+
+test('plate scale: giant flower heads tower over the small player flower', () => {
+  const heads = [];
+  for (let cx = -3; cx <= 3; cx++) for (let cz = -3; cz <= 3; cz++) for (const p of C.generateChunk(cx, cz).plants) if (p.kind === 'flower') heads.push(p.headR * 2);
+  const eye = C.CONFIG.player.eye;
+  assert.ok(Math.max(...heads) > 2, 'some heads are over 2 units across');
+  assert.ok(Math.min(...heads) > eye * 3, 'every big head is several times the player eye height');
+});
+
+// ---- breeze + ripples ----
+test('breeze is deterministic and bounded', () => {
+  const B = C.CONFIG.breeze;
+  assert.deepEqual(C.breeze(3, 4, 5), C.breeze(3, 4, 5));
+  for (let t = 0; t < 60; t += 0.7) for (let x = -50; x < 50; x += 7) { const [dx, dz] = C.breeze(x, x * 0.3, t); assert.ok(Math.hypot(dx, dz) <= B.amp + B.gustAmp + 1e-9); }
+});
+
+test('a ripple ring pushes outward and lifts, then fades', () => {
+  const R = C.CONFIG.ripple, rp = [{ x: 0, z: 0, t0: 0, amp: 1 }], t = 1, rad = t * R.speed;
+  const on = C.rippleField(rad, 0, t, rp);
+  assert.ok(on.px > 0.2 && Math.abs(on.pz) < 1e-9 && on.lift > 0);
+  assert.equal(C.rippleField(rad + R.band * 2, 0, t, rp).lift, 0, 'nothing outside the band');
+  assert.equal(C.rippleField(rad, 0, R.life + 0.1, rp).lift, 0, 'gone after its life');
+  assert.equal(C.rippleField(1, 1, 1, [undefined, null]).lift, 0, 'empty slots are skipped');
+});
+
+test('big ripples get their own slots; small ones recycle the oldest', () => {
+  const R = C.CONFIG.ripple, slots = [];
+  const big = C.addRipple(slots, true, 0, 0, 0, 1);
+  assert.ok(big < R.bigSlots);
+  const ks = []; for (let i = 0; i < R.smallSlots + 3; i++) ks.push(C.addRipple(slots, false, i, 0, i + 1, 0.3));
+  assert.ok(ks.every(k => k >= R.bigSlots && k < R.bigSlots + R.smallSlots));
+  assert.equal(slots[big].amp, 1, 'seed ripple survives a flurry of footsteps');
+});
+
+test('collecting a seed wakes nearby plants only, capped at full bloom', () => {
+  const plants = C.generateChunk(0, 0).plants.map(p => ({ ...p, target: W.startBloom }));
+  const p0 = plants[0];
+  for (let i = 0; i < 10; i++) C.applyCollect(plants, p0.x, p0.z);
   assert.equal(p0.target, 1);
-  assert.equal(plants.at(-1).target, before.at(-1), 'far flower untouched');
-  for (let i = 0; i < 400; i++) C.stepBloom(p0, 0.05);
-  assert.ok(p0.bloom > 0.99);
-  assert.ok(C.meadowBloom(plants) > C.CONFIG.world.startBloom);
+  const far = plants.find(p => Math.hypot(p.x - p0.x, p.z - p0.z) > W.bloomRadius);
+  assert.equal(far.target, W.startBloom);
+  assert.ok(C.seedReached(0, 0, { x: 0.2, z: 0.1 }) && !C.seedReached(0, 0, { x: 2, z: 0 }));
 });

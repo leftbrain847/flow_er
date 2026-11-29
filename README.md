@@ -1,28 +1,33 @@
 # flow(er)
 
-A zen flow-state game: you drift as a flower through ecosystems drawn like a hand-painted plate (cobalt line work on a coral glaze). A breeze and ripples flow through every stroke. Touch floating seeds: each one sings a note that fits the music and wakes the flowers around it. There's no timer, score or fail state.
+A zen wanderer for phones. You are a small flower drifting through an open world of giant flowers, tall-grass fields and ponds, all drawn in the style of a hand-painted plate: cobalt stroke bundles on a coral glaze. One breeze-and-ripple field flows through every stroke, so the water, the ground and every plant move together. Floating seeds sing a note that fits the music and wake the flowers around them. There's no timer, score or fail state.
 
-Day 1: one coral meadow, gathering mode. Light puzzles come later.
+- **Views:** behind-and-above, or first person (in first person a plate-sized flower head fills the screen).
+- **Controls (touch):** left thumb wanders, right thumb turns and looks, and a quick tap on the right sends a ripple. The ◐ button switches views. Desktop testing: WASD/arrows, space = ripple, V = view.
+- **World:** endless and deterministic, built in 24-unit chunks. It remembers which flowers you woke.
 
 ## Run
 ```
 git clone https://github.com/leftbrain847/flow_er && cd flow_er
-open index.html        # Linux: xdg-open index.html
+node scripts/build.mjs          # -> dist/flower.html, one self-contained file (three.js inlined)
+open dist/flower.html           # or open index.html directly (loads vendor/three.min.js)
 ```
-One self-contained file with no build step and no network. Steer with the mouse, a finger or the arrow keys/WASD. Press M to mute.
 
 ## Test
 ```
 node --test
 ```
-Needs Node 20+. This runs the game's pure core headless (key/mode theory, seed notes, pad voice-leading, breeze/ripple field, bloom) and checks that the page is self-contained.
+Needs Node 20+ and nothing to install. This runs the game's pure core headless: world zones, chunk generation, geometry, plate scale, the breeze/ripple field, bloom, and the key/mode music logic. It also checks that the one-file build is self-contained and still parses.
 
 ## Music
-Tuning lives in `CONFIG.music` in `index.html`. Key/mode handling is ported in miniature from the jam band (`leftbrain847/sound`): Roman-numeral chords inside a mode, guide-tone-first chord-tone melody, and `nearestPitch` stepwise motion. Seeds sound the instant you touch them, with no beat grid and no percussion. Chords change at irregular times. The current timbres (sine bells, triangle pad) are placeholders until the real music is decided.
+Tuning lives in `CONFIG.music` in `index.html`. Key/mode handling is ported in miniature from the jam band (`leftbrain847/sound`): Roman-numeral chords inside a mode, guide-tone-first chord-tone melody, and `nearestPitch` stepwise motion. Seeds sound the instant you touch them, with no beat grid and no percussion. Chords change at irregular times. The current timbres are placeholders until the real music is decided.
+
+## Credits
+three.js r158 (MIT), self-hosted in `vendor/` with its license.
 
 ## Deployed
 - Live: (not yet)
-- Day snapshot: `snapshots/2026-11-29 - flow(er).html` (frozen; never edited)
+- Day snapshot: `snapshots/2026-11-29 - flow(er).html` (frozen; never edited). Build it from `dist/flower.html`: `node scripts/build.mjs && node scripts/snapshot.mjs dist/flower.html`
 
 ## Ship a sprint day
 Set `project` in `sprint.config.json`, then freeze the day's page:
