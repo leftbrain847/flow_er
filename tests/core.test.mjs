@@ -143,3 +143,19 @@ test('look presets: bigger and denser worlds, unknown names ignored', () => {
   for (const name of Object.keys(C.CONFIG.styles)) { C.setStyle(name); const g = C.chunkGeometry(C.generateChunk(0, 0)); assert.ok(g.pos.length / 3 < 60000, `${name}: ${g.pos.length / 3} vertices`); for (const v of g.pos) assert.ok(Number.isFinite(v)); }
   C.setStyle('lush');
 });
+
+test('color schemes: complete, valid, and ink stands out from paper and ground', () => {
+  const lum = h => { const n = parseInt(h.slice(1), 16), c = [16, 8, 0].map(s => ((n >> s) & 255) / 255).map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+  const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  const keys = Object.keys(C.CONFIG.palettes.coral);
+  assert.ok(Object.keys(C.CONFIG.palettes).length >= 6);
+  for (const [name, pal] of Object.entries(C.CONFIG.palettes)) {
+    assert.deepEqual(Object.keys(pal), keys, name);
+    for (const v of Object.values(pal)) assert.match(v, /^#[0-9a-f]{6}$/, `${name} ${v}`);
+    assert.ok(contrast(pal.ink, pal.paper) > 3, `${name}: ink vs paper ${contrast(pal.ink, pal.paper).toFixed(2)}`);
+    assert.ok(contrast(pal.ink, pal.ground) > 1.6, `${name}: ink vs ground ${contrast(pal.ink, pal.ground).toFixed(2)}`);
+  }
+  assert.equal(C.setPalette('celadon'), 'celadon'); assert.equal(C.CONFIG.palette.ink, C.CONFIG.palettes.celadon.ink);
+  assert.equal(C.setPalette('nope'), 'celadon');
+  C.setPalette('coral');
+});

@@ -2,7 +2,9 @@
 
 A zen wanderer for phones. You are a small flower drifting through an open world of giant flowers, tall-grass fields and ponds, all drawn in the style of a hand-painted plate: cobalt stroke bundles on a coral glaze. One breeze-and-ripple field flows through every stroke, so the water, the ground and every plant move together. Floating seeds sing a note that fits the music and wake the flowers around them. There's no timer, score or fail state.
 
-- **Views:** behind-and-above, or first person (in first person a plate-sized flower head fills the screen).
+- **Views:** behind, first person (a plate-sized flower head fills the screen) and overhead. Plants near the camera dissolve so they never block the view.
+- **Looks:** overgrown (default), towering, lush: switch with the look button or `?style=`.
+- **Colors:** coral (the plate), porcelain, celadon, saffron, blush, plum and nocturne: switch with the colors button or `?colors=`.
 - **Controls (touch):** left thumb wanders, right thumb turns and looks, and a quick tap on the right sends a ripple. The ◐ button switches views. Desktop testing: WASD/arrows, space = ripple, V = view.
 - **World:** endless and deterministic, built in 24-unit chunks. It remembers which flowers you woke.
 
