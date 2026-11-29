@@ -69,7 +69,7 @@ const FlowerCore = (() => {
     breeze: { amp: 0.05, k: 0.35, speed: 0.9, gustAmp: 0.13, gustSpeed: 2.2, gustPeriod: 40, gustWidth: 5 },
     ripple: { speed: 2.4, life: 4.5, band: 0.9, push: 0.35, lift: 0.1, bigSlots: 4, smallSlots: 8 },
     player: { speed: 1.25, turn: 1.8, lookTurn: 0.0055, lookPitch: 0.004, eye: 0.3, waterRippleEvery: 0.5, collectRadius: 0.42, pulseAmp: 0.7 },
-    camera: { fov: 66, near: 0.03, far: 80, fogNear: 9, fogFar: 32, third: { dist: 1.55, height: 0.7, look: 0.28 }, high: { dist: 6, height: 14, fogNear: 20, fogFar: 48 }, nearFade: { third: 0.5, first: 0.12, high: 7 }, pitchMin: -0.55, pitchMax: 0.6 },
+    camera: { fov: 66, near: 0.03, far: 220, fogNear: 9, fogFar: 32, third: { dist: 1.55, height: 0.7, look: 0.28 }, high: { radius: 18, minAngle: 8, maxAngle: 76, dist: 2, reach: 12, lookRise: 3, tilt: 0.2, fogNear: 20, fogFar: 48, fogNearFar: 45, fogFarFar: 125, farAt: 0.3, farRings: 3, buildsPerFrame: 2 }, nearFade: { third: 0.5, first: 0.12, high: 7 }, pitchMin: -0.55, pitchMax: 0.6 },
     seeds: { minY: 0.12, maxY: 0.55, size: 0.2, glow: 0.7 },
     // Looks to compare (switch with ?style=): size scales plants, density multiplies how many, wild = hand-drawn irregularity.
     styles: { lush: { size: 1.5, density: 2.2, wild: 0.6 }, overgrown: { size: 2.0, density: 3.4, wild: 0.85 }, towering: { size: 3.0, density: 1.9, wild: 1.0 } },
@@ -207,8 +207,8 @@ const FlowerCore = (() => {
     strip(b, spine, side, hw, rect, (u, sg) => [(sg + 1) / 2, 1 - u], u => Math.pow(u, 1.5), flo, bloom);
   }
   // A flower head as a slightly cupped, wavy, squashed disc (never a perfect flat card).
-  function head(b, c, n, R, rect, o, sway, bloom) {
-    const [ua, va] = facingBasis(n), G = 5, base = vcount(b), sq = o.sq || 1, cup = o.cup || 0, wob = o.wob || 0, ph = o.ph || 0;
+  function head(b, c, n, R, rect, o, sway, bloom, G = 5) {
+    const [ua, va] = facingBasis(n), base = vcount(b), sq = o.sq || 1, cup = o.cup || 0, wob = o.wob || 0, ph = o.ph || 0;
     for (let j = 0; j <= G; j++) for (let i = 0; i <= G; i++) {
       const s = i / G, t = j / G, a = (s * 2 - 1), e = (1 - t * 2), d2 = a * a + e * e, ang = Math.atan2(e, a);
       const off = cup * R * d2 + wob * R * Math.sin(ang * 3 + ph) * Math.sqrt(d2);
@@ -261,10 +261,33 @@ const FlowerCore = (() => {
       if (p.bloomHead) head(b, [p.x + 0.05, 0.14, p.z], norm([0.2, 1, 0.1]), p.rad * 0.45, A.pinwheel, { cup: 0.2, wob: 0.1, ph: p.rot }, 0.2, bloom);
     }
   }
+  // Far chunks: only silhouettes that read from a distance (stems + heads, plumes, lily pads), at a fraction of the cost.
+  function buildPlantFar(b, p, bloom) {
+    const A = CONFIG.atlas;
+    if (p.kind === 'flower') {
+      const top = [p.x + p.lx, p.h, p.z + p.lz], n = norm([Math.cos(p.az) * Math.cos(p.el), Math.sin(p.el), Math.sin(p.az) * Math.cos(p.el)]);
+      strip(b, [[p.x, 0, p.z], [p.x + p.lx * 0.25, p.h * 0.5, p.z + p.lz * 0.25], top], [Math.cos(p.rot), 0, Math.sin(p.rot)], p.stemW * 1.6, A.stem, (u, sg) => [(sg + 1) / 2, 1 - u], u => u, 0, bloom);
+      head(b, top, n, p.headR, A.bloom, p, 1, bloom, 1);
+    } else if (p.kind === 'plume') {
+      const M = 3, spine = []; for (let k = 0; k <= M; k++) { const u = k / M; spine.push([p.x + Math.cos(p.az) * p.h * 0.3 * u * u, p.h * u, p.z + Math.sin(p.az) * p.h * 0.3 * u * u]); }
+      strip(b, spine, [-Math.sin(p.az + 0.6), 0, Math.cos(p.az + 0.6)], p.w, A.plume, (u, sg) => [(sg + 1) / 2, 1 - u], u => u, 0, bloom);
+    } else if (p.kind === 'lily') {
+      head(b, [p.x, 0.02, p.z], [0, 1, 0], p.rad, A.lily, { sq: p.sq }, 0.15, bloom, 1);
+      for (let i = vcount(b) - 4; i < vcount(b); i++) b.motion[i * 2 + 1] = 1;
+    }
+  }
+  // Overhead camera: tilt 0 looks straight down like a map; tilt 1 swings down toward the horizon.
+  function overheadCamera(px, pz, h, tilt) {
+    const H = CONFIG.camera.high, t = clamp(tilt, 0, 1), th = (H.minAngle + (H.maxAngle - H.minAngle) * t) * Math.PI / 180;
+    const fx = Math.sin(h), fz = Math.cos(h), ahead = H.dist + H.reach * t, rise = H.lookRise * t;
+    const look = [px + fx * ahead, rise, pz + fz * ahead];
+    const pos = [look[0] - fx * H.radius * Math.sin(th), rise + H.radius * Math.cos(th), look[2] - fz * H.radius * Math.sin(th)];
+    return { pos, look, fogNear: H.fogNear + (H.fogNearFar - H.fogNear) * t, fogFar: H.fogFar + (H.fogFarFar - H.fogFar) * t, rings: t > H.farAt ? H.farRings : 1 };
+  }
   // Merge a chunk's plants into one buffer; ranges[i] = [firstVertex, vertexCount] for per-plant bloom updates.
-  function chunkGeometry(chunk, bloomOf = () => CONFIG.world.startBloom) {
+  function chunkGeometry(chunk, bloomOf = () => CONFIG.world.startBloom, lod = 0) {
     const b = makeBuffer(), ranges = [];
-    for (const p of chunk.plants) { const v0 = vcount(b); buildPlant(b, p, bloomOf(p)); ranges.push([v0, vcount(b) - v0]); }
+    for (const p of chunk.plants) { const v0 = vcount(b); (lod ? buildPlantFar : buildPlant)(b, p, bloomOf(p)); ranges.push([v0, vcount(b) - v0]); }
     return { pos: new Float32Array(b.pos), uv: new Float32Array(b.uv), motion: new Float32Array(b.motion), bloom: new Float32Array(b.bloom), idx: new Uint32Array(b.idx), ranges };
   }
   function playerGeometry() {
@@ -318,7 +341,7 @@ const FlowerCore = (() => {
   const midiHz = m => 440 * Math.pow(2, (m - 69) / 12);
 
   setPalette('coral');
-  return { CONFIG, setStyle, setPalette, mod, clamp, rng, hash, pondValue, fieldValue, isWater, zoneAt, breeze, rippleField, addRipple, generateChunk, chunkGeometry, playerGeometry, applyCollect, seedReached,
+  return { CONFIG, setStyle, setPalette, mod, clamp, rng, hash, pondValue, fieldValue, isWater, zoneAt, breeze, rippleField, addRipple, generateChunk, chunkGeometry, overheadCamera, playerGeometry, applyCollect, seedReached,
            MODES, scalePcs, romanChord, rankInterval, nearestPitch, seedNote, voicePad, midiHz };
 })();
 </script>
@@ -575,7 +598,7 @@ const FlowerCore = (() => {
         gl_FragColor = vec4(mix(col, uFog, vFog), 1.0);
       }`,
   });
-  const ground = new T.Mesh(new T.PlaneGeometry(150, 150, 1, 1).rotateX(-Math.PI / 2), groundMat);
+  const ground = new T.Mesh(new T.PlaneGeometry(420, 420, 1, 1).rotateX(-Math.PI / 2), groundMat);
   scene.add(ground);
 
   function meshFrom(g) {
@@ -594,21 +617,28 @@ const FlowerCore = (() => {
   const collected = new Set();
   const chunks = new Map();        // key -> { mesh, plants, seeds }
   const ripples = [];              // fixed slots mirrored into uRip
-  const state = { t: 0, started: false, view: 'third' };
+  const state = { t: 0, started: false, view: 'third', tilt: CFG.camera.high.tilt, rings: 0 };
   const player = { x: 2, z: 2, y: 0, h: 0.6, pitch: 0.05, bob: 0, inWater: false, moving: 0, waterClock: 0 };
   const playerMesh = meshFrom(C.playerGeometry()); playerMesh.frustumCulled = false; scene.add(playerMesh);
 
-  function loadChunk(cx, cz) {
-    const key = cx + ',' + cz; if (chunks.has(key)) return;
+  function loadChunk(cx, cz, lod) {
+    const key = cx + ',' + cz, old = chunks.get(key);
+    if (old && old.lod === lod) return false;
     const ch = C.generateChunk(cx, cz);
     for (const p of ch.plants) { p.target = bloomMemory.get(p.id) ?? W.startBloom; p.bloom = p.target; }
-    const g = C.chunkGeometry(ch, p => p.bloom);
+    const g = C.chunkGeometry(ch, p => p.bloom, lod);
     const mesh = meshFrom(g); scene.add(mesh);
-    chunks.set(key, { mesh, plants: ch.plants, ranges: g.ranges, seeds: ch.seeds.filter(s => !collected.has(s.id)) });
+    if (old) { scene.remove(old.mesh); old.mesh.geometry.dispose(); }
+    chunks.set(key, { lod, mesh, plants: ch.plants, ranges: g.ranges, seeds: old ? old.seeds : ch.seeds.filter(s => !collected.has(s.id)) });
+    return true;
   }
+  // Near ring builds at full detail right away; far rings (overhead view tilted toward the horizon) build a few per frame.
   function updateChunks() {
-    const cx = Math.floor(player.x / W.chunk), cz = Math.floor(player.z / W.chunk), r = W.viewChunks;
-    for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) loadChunk(cx + i, cz + j);
+    const cx = Math.floor(player.x / W.chunk), cz = Math.floor(player.z / W.chunk), r = state.rings || W.viewChunks;
+    const far = [];
+    for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) { const d = Math.max(Math.abs(i), Math.abs(j)); if (d <= W.viewChunks) loadChunk(cx + i, cz + j, 0); else far.push([d, cx + i, cz + j]); }
+    far.sort((a, b) => a[0] - b[0]); let budget = CFG.camera.high.buildsPerFrame;
+    for (const [, x, z] of far) { if (budget <= 0) break; if (loadChunk(x, z, 1)) budget--; }
     for (const [key, ch] of chunks) {
       const [x, z] = key.split(',').map(Number);
       if (Math.abs(x - cx) > r + 1 || Math.abs(z - cz) > r + 1) { scene.remove(ch.mesh); ch.mesh.geometry.dispose(); chunks.delete(key); }
@@ -697,7 +727,8 @@ const FlowerCore = (() => {
     } else if (e.pointerId === input.lookId) {
       const dx = e.clientX - input.lx, dy = e.clientY - input.ly; input.lx = e.clientX; input.ly = e.clientY; input.lookMoved += Math.abs(dx) + Math.abs(dy);
       player.h -= dx * CFG.player.lookTurn;
-      player.pitch = C.clamp(player.pitch + dy * CFG.player.lookPitch, CFG.camera.pitchMin, CFG.camera.pitchMax);
+      if (state.view === 'high') state.tilt = C.clamp(state.tilt - dy * 0.004, 0, 1); // drag up: swing toward the horizon
+      else player.pitch = C.clamp(player.pitch + dy * CFG.player.lookPitch, CFG.camera.pitchMin, CFG.camera.pitchMax);
     }
   });
   const release = e => {
@@ -717,7 +748,7 @@ const FlowerCore = (() => {
     const order = Object.keys(VIEWS); state.view = VIEWS[to] ? to : order[(order.indexOf(state.view) + 1) % order.length];
     viewEl.textContent = 'view: ' + VIEWS[state.view];
     plantMat.uniforms.uNearFade.value = CFG.camera.nearFade[state.view];
-    const high = state.view === 'high'; shared.uFogNear.value = high ? CFG.camera.high.fogNear : CFG.camera.fogNear; shared.uFogFar.value = high ? CFG.camera.high.fogFar : CFG.camera.fogFar;
+    if (state.view !== 'high') { shared.uFogNear.value = CFG.camera.fogNear; shared.uFogFar.value = CFG.camera.fogFar; state.rings = 0; }
   }
   viewEl.addEventListener('click', () => toggleView());
   // Compare looks in place: regenerate the world around you with the next style preset.
@@ -747,6 +778,7 @@ const FlowerCore = (() => {
   const camPos = new T.Vector3(), camLook = new T.Vector3();
   function update(dt) {
     state.t += dt; shared.uTime.value = state.t;
+    if (state.view === 'high') state.tilt = C.clamp(state.tilt + ((keys.has('e')) - (keys.has('q'))) * dt * 0.5, 0, 1);
     const kf = (keys.has('w') || keys.has('arrowup')) - (keys.has('s') || keys.has('arrowdown'));
     const kt = (keys.has('d') || keys.has('arrowright')) - (keys.has('a') || keys.has('arrowleft'));
     const fwd = C.clamp(input.fwd + kf, -1, 1), turn = C.clamp(input.turn + kt, -1, 1);
@@ -774,10 +806,11 @@ const FlowerCore = (() => {
       const k = 1 - Math.exp(-dt * 5); camera.position.lerp(camPos, k);
       camera.lookAt(camLook);
     } else if (state.view === 'high') {
-      const ch = CFG.camera.high, d = ch.dist * (1 - player.pitch * 0.5);
-      camPos.set(player.x - fx * d, ch.height * (1 + player.pitch * 0.5), player.z - fz * d);
-      camLook.set(player.x + fx * 2, 0, player.z + fz * 2);
+      const oc = C.overheadCamera(player.x, player.z, player.h, state.tilt);
+      camPos.set(...oc.pos); camLook.set(...oc.look);
       const k = 1 - Math.exp(-dt * 3); camera.position.lerp(camPos, k); camera.lookAt(camLook);
+      shared.uFogNear.value = oc.fogNear; shared.uFogFar.value = oc.fogFar; state.rings = oc.rings;
+      plantMat.uniforms.uNearFade.value = CFG.camera.nearFade.high * (1 - 0.65 * state.tilt);
     } else {
       const ey = CFG.player.eye + player.y + Math.sin(player.bob * 2) * 0.006 * player.moving;
       camera.position.set(player.x + fx * 0.04, ey, player.z + fz * 0.04);
@@ -837,7 +870,7 @@ const FlowerCore = (() => {
     say('wander. the seeds are singing.', 4500);
   });
 
-  window.__flower = { state, player, chunks, ripples, pulse, toggleView, nextLook, nextColors, collected, renderer }; // for tests and tinkering
+  window.__flower = { updateChunks, state, player, chunks, ripples, pulse, toggleView, nextLook, nextColors, collected, renderer }; // for tests and tinkering
   (function spawn() { for (let r = 0; r < 200; r += 0.5) for (let a = 0; a < 6.28; a += 0.3) { const x = 2 + Math.cos(a) * r, z = 2 + Math.sin(a) * r; if (C.zoneAt(x, z) === 'meadow' && C.pondValue(x, z) < W.pondThreshold - 0.4) { player.x = x; player.z = z; return; } } })();
   updateChunks();
   camera.position.set(player.x - Math.sin(player.h) * 1.5, 0.7, player.z - Math.cos(player.h) * 1.5);

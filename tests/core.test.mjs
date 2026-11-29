@@ -159,3 +159,23 @@ test('color schemes: complete, valid, and ink stands out from paper and ground',
   assert.equal(C.setPalette('nope'), 'celadon');
   C.setPalette('coral');
 });
+
+test('overhead camera: map view looks down, full tilt reaches the horizon and loads farther', () => {
+  const down = C.overheadCamera(0, 0, 0, 0), side = C.overheadCamera(0, 0, 0, 1);
+  const slope = c => (c.pos[1] - c.look[1]) / Math.hypot(c.pos[0] - c.look[0], c.pos[2] - c.look[2]);
+  assert.ok(slope(down) > 5, 'near-vertical at tilt 0');
+  assert.ok(slope(side) < 0.3, 'close to horizontal at full tilt (76° from straight down)');
+  assert.ok(side.fogFar > down.fogFar * 2 && side.rings > down.rings);
+  assert.ok(down.pos[1] > 10 && side.pos[1] > 1, 'never under the ground');
+});
+
+test('far chunks are cheap silhouettes', () => {
+  for (const name of Object.keys(C.CONFIG.styles)) {
+    C.setStyle(name);
+    const ch = C.generateChunk(1, 1), near = C.chunkGeometry(ch, undefined, 0), far = C.chunkGeometry(ch, undefined, 1);
+    assert.ok(far.pos.length < near.pos.length / 5, `${name}: far ${far.pos.length / 3} vs near ${near.pos.length / 3}`);
+    assert.equal(far.ranges.length, ch.plants.length);
+    for (const v of far.pos) assert.ok(Number.isFinite(v));
+  }
+  C.setStyle('overgrown');
+});
