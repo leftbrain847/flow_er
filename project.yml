@@ -1,8 +1,8 @@
 # Read nightly by leftbrain847/index. /new-project fills this in; edit any time.
-theme: ""             # one of the index's config.themes
-tags: []              # from the index's config.tags; new tags lowercase_with_underscores
+theme: games          # one of the index's config.themes
+tags: [mobile, generative, audio]  # from the index's config.tags; new tags lowercase_with_underscores
 what: "Zen open-world wanderer for phones: a beetle and a tadpole in giant plate-painted meadows and ponds that paint themselves in as you wake them" # one line on what this is
-next: "UAT the sound MVP on a phone; then regions/seasons, seed constellations, rest moments with camera pull-back" # the next step
-active: false         # true pulls this repo's tasks into J's queue
+next: "Less blocking for the beetle; everything (leaves too) colors in with time spent; characters always in color" # the next step
+active: true          # true pulls this repo's tasks into J's queue
 public: true          # informational; each sprint day's snapshot decides publishing
 settings_done: false  # J sets the repo settings listed in CLAUDE.md, then this flips to true
