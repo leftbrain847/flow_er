@@ -73,6 +73,12 @@ const FlowerCore = (() => {
     // Units: the player flower is ~0.3 tall; giant plate flowers tower over it (heads up to ~2.5 across).
     world: { seed: 7, chunk: 24, viewChunks: 1, pondThreshold: 1.05, reedBand: 0.22, fieldThreshold: 0.55, candidates: 110,
              startBloom: 0.42, bloomRadius: 7, bloomPerSeed: 0.55, bloomRate: 0.5, seedsPerChunk: [3, 5] },
+    // Ponds have depth: the bed falls away from the shore (mirrored in the ground shader).
+    water: { depth: 2.4, range: 0.55 },
+    // The tadpole swims where the camera looks; the orbit camera turns all the way around and tilts nearly straight up/down.
+    tadpole: { speed: 0.85, accel: 2.5, minDepth: 0.3, surfaceGap: 0.07, bedGap: 0.09, orbitDist: 1.0, pitchMax: 1.53, look: 0.006 },
+    // Forms are earned: the tadpole after this many seeds; switch at frog-egg spots on shores (both ways).
+    forms: { tadpoleAt: 6, spotReach: 0.7, intoWater: 0.7 },
     // The world starts as an ink sketch on paper; color washes in where you wake it. One field drives ground, plants, sky and map.
     paint: { cell: 2, texSize: 256, seedRadius: 8, seedAmount: 1, walkRadius: 2.6, walkRate: 0.6, walkCap: 0.4, startRadius: 6, ease: 1.4, saveEvery: 4,
              sketch: { paper: '#f2eee5', ink: '#5b6076', water: '#f6f3ec', sky: '#ece8df' } },
@@ -108,6 +114,8 @@ const FlowerCore = (() => {
   const pondValue = (x, z) => Math.sin(x * 0.071 + 1.3) * Math.cos(z * 0.063 - 0.7) + 0.6 * Math.sin((x + z) * 0.041 + 2.1) + 0.35 * Math.cos(x * 0.13 - z * 0.11);
   const fieldValue = (x, z) => Math.sin(x * 0.027 - 0.5) + Math.cos(z * 0.031 + 1.1);
   const isWater = (x, z) => pondValue(x, z) > CONFIG.world.pondThreshold;
+  const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+  const pondDepth = (x, z) => CONFIG.water.depth * smooth(CONFIG.world.pondThreshold, CONFIG.world.pondThreshold + CONFIG.water.range, pondValue(x, z));
   function zoneAt(x, z) {
     const w = CONFIG.world, p = pondValue(x, z);
     if (p > w.pondThreshold + w.reedBand) return 'pond';
@@ -167,7 +175,7 @@ const FlowerCore = (() => {
   function setStyle(name) { if (CONFIG.styles[name]) CONFIG.style = name; return CONFIG.style; }
   function setPalette(name) { if (CONFIG.palettes[name]) CONFIG.colors = name; Object.assign(CONFIG.palette, CONFIG.palettes[CONFIG.colors]); return CONFIG.colors; }
   function generateChunk(cx, cz) {
-    const W = CONFIG.world, S = style(), C = W.chunk, r = rng(hash(W.seed, cx, cz)), plants = [], seeds = [];
+    const W = CONFIG.world, S = style(), C = W.chunk, r = rng(hash(W.seed, cx, cz)), plants = [], seeds = [], spots = [];
     const sz = S.size, wild = S.wild, jit = (a = 1) => 1 + (r() - 0.5) * wild * a;
     const N = Math.round(W.candidates * S.density);
     const mkLeaves = (h, n, big) => {
@@ -178,8 +186,11 @@ const FlowerCore = (() => {
     };
     for (let i = 0; i < N; i++) {
       const x = cx * C + r() * C, z = cz * C + r() * C, zone = zoneAt(x, z), id = `${cx},${cz}:${i}`, roll = r();
-      if (zone === 'pond') { if (roll < 0.28) plants.push({ id, kind: 'lily', x, z, rad: (0.35 + r() * 0.55) * Math.sqrt(sz) * jit(), sq: jit(0.6), rot: r() * 6.28, bloomHead: r() < 0.3 }); }
-      else if (zone === 'shore') { if (roll < 0.9) plants.push({ id, kind: 'reeds', x, z, blades: 3 + Math.floor(r() * 4), h: (1.0 + r() * 1.2) * sz, az: r() * 6.28, wild }); }
+      if (zone === 'pond') { const dep = pondDepth(x, z); if (roll > 0.72 && dep > 0.5) plants.push({ id, kind: 'weed', x, z, y0: -dep, h: dep * (0.55 + r() * 0.4), blades: 2 + Math.floor(r() * 3), az: r() * 6.28 }); else if (roll < 0.28) plants.push({ id, kind: 'lily', x, z, rad: (0.35 + r() * 0.55) * Math.sqrt(sz) * jit(), sq: jit(0.6), rot: r() * 6.28, bloomHead: r() < 0.3 }); }
+      else if (zone === 'shore') {
+        if (!spots.length && pondValue(x, z) < W.pondThreshold + 0.08) spots.push({ id: `${cx},${cz}:egg`, x, z });
+        else if (roll < 0.9) plants.push({ id, kind: 'reeds', x, z, y0: -pondDepth(x, z), blades: 3 + Math.floor(r() * 4), h: (1.0 + r() * 1.2) * sz + pondDepth(x, z), az: r() * 6.28, wild });
+      }
       else if (zone === 'field') {
         if (roll < 0.12) plants.push({ id, kind: 'plume', x, z, h: (0.8 + r() * 1.2) * sz, n: 2 + Math.floor(r() * 3), az: r() * 6.28, w: (0.35 + r() * 0.25) * sz, wild, ph: r() * 6.28 });
         else if (roll < 0.9) plants.push({ id, kind: 'tuft', x, z, blades: 4 + Math.floor(r() * 4), h: (0.55 + r() * 1.0) * sz, az: r() * 6.28, wild });
@@ -196,7 +207,9 @@ const FlowerCore = (() => {
     for (let i = 0; i < ns; i++) seeds.push({ id: `${cx},${cz}:s${i}`, x: cx * C + r() * C, z: cz * C + r() * C, y: CONFIG.seeds.minY + r() * (CONFIG.seeds.maxY - CONFIG.seeds.minY), ph: r() * 6.28 });
     // seeds resting in upturned flower heads: reachable by climbing (or, later, by flying)
     plants.forEach((p, i) => { if (p.kind === 'flower' && p.el > 0.6 && r() < CONFIG.seeds.onHeads) { const f = headFrame(p), q = add(f.c, scale(f.n, 0.12)); seeds.push({ id: `${cx},${cz}:h${i}`, x: q[0], y: q[1], z: q[2], ph: r() * 6.28, onHead: true }); } });
-    return { cx, cz, plants, seeds };
+    // deep seeds: only something that swims can reach them
+    for (let k = 0, made = 0; k < 24 && made < 2; k++) { const x = cx * C + r() * C, z = cz * C + r() * C, d = pondDepth(x, z); if (d > 0.9) { seeds.push({ id: `${cx},${cz}:d${made}`, x, z, y: -d * (0.45 + r() * 0.3), ph: r() * 6.28, deep: true }); made++; } }
+    return { cx, cz, plants, seeds, spots };
   }
 
   // ---- geometry: every plant is stroke bundles on textured strips and cards, merged per chunk ----
@@ -232,9 +245,9 @@ const FlowerCore = (() => {
     const ua = norm(cross(up, n)), va = norm(cross(n, ua));
     return [ua, va];
   }
-  function blade(b, x, z, az, lean, h, hw, rect, flo, bloom, twist = 0) {
+  function blade(b, x, z, az, lean, h, hw, rect, flo, bloom, twist = 0, y0 = 0) {
     const M = 7, spine = [];
-    for (let i = 0; i <= M; i++) { const u = i / M; spine.push([x + Math.cos(az) * lean * u * u, h * u, z + Math.sin(az) * lean * u * u]); }
+    for (let i = 0; i <= M; i++) { const u = i / M; spine.push([x + Math.cos(az) * lean * u * u, y0 + h * u, z + Math.sin(az) * lean * u * u]); }
     const side = [-Math.sin(az + twist), 0, Math.cos(az + twist)];
     strip(b, spine, side, hw, rect, (u, sg) => [(sg + 1) / 2, 1 - u], u => Math.pow(u, 1.5), flo, bloom);
   }
@@ -275,8 +288,11 @@ const FlowerCore = (() => {
       const k = p.blades, thin = p.kind === 'reeds' ? 0.55 : 1, wild = p.wild ?? 0.5;
       for (let i = 0; i < k; i++) {
         const az = p.az + i / k * 6.283 + Math.sin(i * 5.1 + p.x) * wild, f = 0.65 + 0.35 * Math.sin(i * 2.3 + p.x) * (0.5 + wild);
-        blade(b, p.x + Math.cos(az) * 0.05, p.z + Math.sin(az) * 0.05, az, p.h * (0.3 + 0.25 * wild) * f, p.h * f, (0.1 * thin + 0.04 * f) * Math.sqrt(p.h), A.grass, 0, bloom, 0.5 + wild * Math.sin(i * 3.7));
+        blade(b, p.x + Math.cos(az) * 0.05, p.z + Math.sin(az) * 0.05, az, p.h * (0.3 + 0.25 * wild) * f, p.h * f, (0.1 * thin + 0.04 * f) * Math.sqrt(p.h), A.grass, 0, bloom, 0.5 + wild * Math.sin(i * 3.7), p.y0 || 0);
       }
+    } else if (p.kind === 'weed') {
+      // underwater weed: long ribbons rising from the bed, swaying a lot
+      for (let i = 0; i < p.blades; i++) { const az = p.az + i * 2.1; blade(b, p.x + Math.cos(az) * 0.08, p.z + Math.sin(az) * 0.08, az, p.h * 0.5, p.h * (0.75 + 0.25 * Math.sin(i * 1.9)), 0.07 + 0.03 * Math.sin(i), i % 2 ? A.frond : A.grass, 0, bloom, 1.2, p.y0); }
     } else if (p.kind === 'plume') {
       // the plate's tulip/feather plumes: several curling tongues fanning up from one base
       for (let i = 0; i < p.n; i++) {
@@ -393,6 +409,33 @@ const FlowerCore = (() => {
   // how much the breeze moves the bug at its spot (matches the plant it is on)
   const bugSway = bug => bug.mode === 'stem' ? Math.pow(bug.u, 1.4) : bug.mode === 'head' ? 1 : 0;
 
+  // ---- the tadpole: swims in 3D inside ponds ----
+  const orbitDir = (yaw, pitch) => [Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)];
+  // Swim along `dir` (the camera's forward). Stays between the bed and the surface and never leaves the water.
+  function stepTadpole(t, fwd, dt, dir) {
+    const TP = CONFIG.tadpole, k = Math.min(1, dt * TP.accel), sp = fwd * TP.speed * (fwd < 0 ? 0.5 : 1);
+    t.vx = (t.vx || 0) + (dir[0] * sp - (t.vx || 0)) * k; t.vy = (t.vy || 0) + (dir[1] * sp - (t.vy || 0)) * k; t.vz = (t.vz || 0) + (dir[2] * sp - (t.vz || 0)) * k;
+    let nx = t.x + t.vx * dt, nz = t.z + t.vz * dt, ev = null;
+    if (pondDepth(nx, nz) < TP.minDepth) {               // the shallows: slide along, do not leave
+      if (pondDepth(nx, t.z) >= TP.minDepth) nz = t.z; else if (pondDepth(t.x, nz) >= TP.minDepth) nx = t.x; else { nx = t.x; nz = t.z; }
+      ev = 'shallows';
+    }
+    t.x = nx; t.z = nz;
+    const bed = -pondDepth(t.x, t.z) + TP.bedGap;
+    t.y = clamp(t.y + t.vy * dt, Math.min(bed, -TP.surfaceGap), -TP.surfaceGap);
+    return ev;
+  }
+  // find a spot near (x, z) that satisfies `ok`, searching outward in rings
+  function findNear(x, z, ok, maxR = 8) { for (let r = 0.5; r <= maxR; r += 0.5) for (let a = 0; a < 6.28; a += 0.4) { const px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r; if (ok(px, pz)) return [px, pz]; } return null; }
+  function tadpoleBody() {
+    const b = makeBuffer(), A = CONFIG.atlas;
+    head(b, [0, 0, 0.02], [0, 1, 0], 0.06, A.pinwheel, { sq: 1.25, cup: -0.7, wob: 0.04, ph: 2 }, 0, 2);
+    head(b, [0, 0, 0.02], [0, -1, 0], 0.058, A.shell, { sq: 1.25, cup: -0.5 }, 0, 2);
+    return { pos: new Float32Array(b.pos), uv: new Float32Array(b.uv), motion: new Float32Array(b.motion), bloom: new Float32Array(b.bloom), idx: new Uint32Array(b.idx) };
+  }
+  // tail spine: a travelling wave, stronger toward the tip and when swimming fast
+  function tailSpine(phase, effort, n = 10) { const pts = []; for (let i = 0; i <= n; i++) { const u = i / n; pts.push([Math.sin(phase - u * 4.2) * (0.012 + 0.05 * effort) * u * 1.4, 0, -0.05 - u * 0.24]); } return pts; }
+
   // Body (shell dome, head, antennae) as one piece; legs are separate so they can step.
   function bugGeometry() {
     const b = makeBuffer(), A = CONFIG.atlas;
@@ -448,7 +491,7 @@ const FlowerCore = (() => {
   const midiHz = m => 440 * Math.pow(2, (m - 69) / 12);
 
   setPalette('coral');
-  return { CONFIG, setStyle, setPalette, cellKey, paintBrush, paintAt, packPaint, unpackPaint, mod, clamp, rng, hash, pondValue, fieldValue, isWater, zoneAt, breeze, rippleField, addRipple, generateChunk, chunkGeometry, overheadCamera, stemPoint, headFrame, headPoint, findStem, newBug, stepBug, bugPose, bugSway, bugGeometry, legGeometry, seedReached,
+  return { CONFIG, setStyle, setPalette, pondDepth, orbitDir, stepTadpole, findNear, tadpoleBody, tailSpine, cellKey, paintBrush, paintAt, packPaint, unpackPaint, mod, clamp, rng, hash, pondValue, fieldValue, isWater, zoneAt, breeze, rippleField, addRipple, generateChunk, chunkGeometry, overheadCamera, stemPoint, headFrame, headPoint, findStem, newBug, stepBug, bugPose, bugSway, bugGeometry, legGeometry, seedReached,
            MODES, scalePcs, romanChord, rankInterval, nearestPitch, seedNote, voicePad, midiHz };
 })();
 </script>
@@ -644,14 +687,24 @@ const FlowerCore = (() => {
   });
   // Ground: coral glaze, ponds drawn as paper with flowing cobalt lines, ripple rings in both.
   const W = CFG.world;
+  const WA = CFG.water;
+  const POND_GLSL = `
+      float pondV(vec2 p) { return sin(p.x * 0.071 + 1.3) * cos(p.y * 0.063 - 0.7) + 0.6 * sin((p.x + p.y) * 0.041 + 2.1) + 0.35 * cos(p.x * 0.13 - p.y * 0.11); }
+      // distance (m) from the waterline, from the field and its analytic gradient
+      float shoreDist(vec2 p, float pv) {
+        float a = p.x * 0.071 + 1.3, b = p.y * 0.063 - 0.7, c = (p.x + p.y) * 0.041 + 2.1, d = p.x * 0.13 - p.y * 0.11;
+        vec2 g = vec2(0.071 * cos(a) * cos(b) + 0.0246 * cos(c) - 0.0455 * sin(d), -0.063 * sin(a) * sin(b) + 0.0246 * cos(c) + 0.0385 * sin(d));
+        return (pv - ${f(W.pondThreshold)}) / max(length(g), 0.005);
+      }
+      float pondD(float pv) { return ${f(WA.depth)} * smoothstep(${f(W.pondThreshold)}, ${f(W.pondThreshold + WA.range)}, pv); }`;
   const groundMat = new T.ShaderMaterial({
     extensions: { derivatives: true },
     uniforms: { ...shared, uGround: { value: v3(P.ground) }, uDeep: { value: v3(P.groundDeep) }, uWash: { value: v3(P.wash) }, uInk: { value: v3(P.ink) }, uWater: { value: v3(P.water) }, uPaper: { value: v3(P.paper) } },
-    vertexShader: `uniform float uFogNear, uFogFar; varying vec3 vW; varying float vFog;
-      void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vec4 mv = viewMatrix * w; gl_Position = projectionMatrix * mv; vFog = smoothstep(uFogNear, uFogFar, -mv.z); }`,
+    vertexShader: `uniform float uFogNear, uFogFar; varying vec3 vW; varying float vFog;${POND_GLSL}
+      void main() { vec4 w = modelMatrix * vec4(position, 1.0); w.y -= pondD(pondV(w.xz)); vW = w.xyz; vec4 mv = viewMatrix * w; gl_Position = projectionMatrix * mv; vFog = smoothstep(uFogNear, uFogFar, -mv.z); }`,
     fragmentShader: `${FIELD_GLSL}
       uniform vec3 uGround, uDeep, uWash, uInk, uWater, uPaper, uFog, uSkPaper, uSkInk, uSkWater; uniform sampler2D uPaint; uniform vec3 uPaintO; varying vec3 vW; varying float vFog;
-      float pondV(vec2 p) { return sin(p.x * 0.071 + 1.3) * cos(p.y * 0.063 - 0.7) + 0.6 * sin((p.x + p.y) * 0.041 + 2.1) + 0.35 * cos(p.x * 0.13 - p.y * 0.11); }
+      ${POND_GLSL}
       float h21(vec2 c) { return fract(sin(dot(c, vec2(127.1, 311.7))) * 43758.5453); }
       vec2 h22(vec2 c) { return fract(sin(vec2(dot(c, vec2(127.1, 311.7)), dot(c, vec2(269.5, 183.3)))) * 43758.5453); }
       // glaze crackle: distance to the nearest Voronoi edge
@@ -709,10 +762,13 @@ const FlowerCore = (() => {
         float q = p.x * 0.55 + sin(p.y * 0.6 + uTime * 0.12) * 0.9 + sin(p.y * 0.21) * 2.0 + b.x + rp.z * 2.5;
         float wl = line(q * 4.0, 0.09) * (1.0 - vFog);
         float wmask = smoothstep(${f(W.pondThreshold)}, ${f(W.pondThreshold + 0.02)}, pv);
-        float shore = smoothstep(${f(W.pondThreshold - 0.03)}, ${f(W.pondThreshold - 0.005)}, pv) * (1.0 - smoothstep(${f(W.pondThreshold + 0.025)}, ${f(W.pondThreshold + 0.05)}, pv));
-        vec3 col = mix(land, mix(uWater, uInk, wl * 0.8), wmask);
+        float sd = shoreDist(p, pv), saa = fwidth(sd) * 1.2 + 0.005, shore = 1.0 - smoothstep(0.06, 0.06 + saa, abs(sd + 0.03));   // a pen line ~0.12 m wide at the waterline
+        // pond bed: deeper is darker, with ink depth contours like a map
+        float dep = pondD(pv), contour = line(dep * 2.6 + 0.5, 0.05) * smoothstep(0.05, 0.25, dep) * (1.0 - smoothstep(0.12, 0.4, fwidth(dep * 2.6)));
+        vec3 bed = mix(mix(uDeep, uInk, 0.18 + dep * 0.12), uInk, contour * 0.55);
+        vec3 col = mix(land, bed, wmask);
         col = mix(col, uInk, shore);
-        sk = mix(sk, mix(uSkWater, uSkInk, wl * 0.55), wmask);
+        sk = mix(sk, mix(uSkPaper * 0.9, uSkInk, contour * 0.5 + dep * 0.06), wmask);
         sk = mix(sk, uSkInk, shore * 0.9);
         // ripple rings
         float ring = 0.0;
@@ -725,14 +781,46 @@ const FlowerCore = (() => {
           ring += k * min(1.0, r.w * 1.4) * (1.0 - age / ${f(R.life)});
         }
         ring = clamp(ring, 0.0, 1.0);
-        col = mix(col, mix(uPaper, uInk, wmask), ring * mix(0.45, 0.9, wmask));
-        sk = mix(sk, uSkInk, ring * mix(0.35, 0.8, wmask));
+        col = mix(col, uPaper, ring * 0.45 * (1.0 - wmask));
+        sk = mix(sk, uSkInk, ring * 0.35 * (1.0 - wmask));
         col = mix(sk, col, pt);
         gl_FragColor = vec4(mix(col, uFog, vFog), 1.0);
       }`,
   });
-  const ground = new T.Mesh(new T.PlaneGeometry(420, 420, 1, 1).rotateX(-Math.PI / 2), groundMat);
-  scene.add(ground);
+  const GSEG = 280, GSIZE = 420, GCELL = GSIZE / GSEG;   // ~1.5 m cells, enough for gentle pond beds
+  const ground = new T.Mesh(new T.PlaneGeometry(GSIZE, GSIZE, GSEG, GSEG).rotateX(-Math.PI / 2), groundMat);
+  ground.frustumCulled = false;
+  // Water surface: see-through from above (the bed shows), lit lines from below; carries the flowing lines and ripple rings.
+  const waterMat = new T.ShaderMaterial({
+    extensions: { derivatives: true }, transparent: true, depthWrite: false, side: T.DoubleSide,
+    uniforms: { ...shared, uInk: groundMat.uniforms.uInk, uWater: groundMat.uniforms.uWater, uPaper: groundMat.uniforms.uPaper },
+    vertexShader: groundMat.vertexShader.replace('w.y -= pondD(pondV(w.xz));', ''),
+    fragmentShader: `${FIELD_GLSL}${POND_GLSL}
+      uniform vec3 uInk, uWater, uPaper, uFog, uSkPaper, uSkInk, uSkWater; uniform sampler2D uPaint; uniform vec3 uPaintO; varying vec3 vW; varying float vFog;
+      float line(float q, float width) { float d = abs(fract(q) - 0.5); float aa = fwidth(q) * 1.2; return 1.0 - smoothstep(width - aa, width + aa, d); }
+      void main() {
+        vec2 p = vW.xz; float pv = pondV(p); if (pv < ${f(W.pondThreshold)}) discard;
+        float pt = texture2D(uPaint, (p - uPaintO.xy) / uPaintO.z).r;
+        vec3 rp = ripples(p); vec2 b = breeze(p, uTime) * 4.0;
+        float q = p.x * 0.55 + sin(p.y * 0.6 + uTime * 0.12) * 0.9 + sin(p.y * 0.21) * 2.0 + b.x + rp.z * 2.5;
+        float wl = line(q * 4.0, 0.09) * (1.0 - vFog) * (1.0 - smoothstep(0.12, 0.4, fwidth(q * 4.0)));   // lines too dense to draw cleanly fade out
+        float ring = 0.0;
+        for (int i = 0; i < ${NR}; i++) {
+          vec4 r = uRip[i]; float age = uTime - r.z;
+          if (r.w <= 0.0 || age < 0.0 || age > ${f(R.life)}) continue;
+          float d = length(p - r.xy), rad = age * ${f(R.speed)}, aa = fwidth(d) * 1.5 + 0.02;
+          ring += ((1.0 - smoothstep(0.03, 0.03 + aa, abs(d - rad))) + 0.6 * (1.0 - smoothstep(0.02, 0.02 + aa, abs(d - rad * 0.72)))) * min(1.0, r.w * 1.4) * (1.0 - age / ${f(R.life)});
+        }
+        float ink = clamp(wl * 0.8 + ring * 0.9, 0.0, 1.0), edge = smoothstep(${f(W.pondThreshold)}, ${f(W.pondThreshold + 0.06)}, pv);
+        vec3 c, sk; float a;
+        if (gl_FrontFacing) { c = mix(uWater, uInk, ink); sk = mix(uSkWater, uSkInk, ink * 0.7); a = (0.42 + 0.5 * ink) * edge; }
+        else { c = mix(mix(uWater, uInk, 0.25), uPaper, ink); sk = mix(uSkWater, uSkPaper, ink); a = (0.55 + 0.35 * ink) * edge; }   // from below: light lines
+        gl_FragColor = vec4(mix(mix(sk, c, pt), uFog, vFog), a);
+      }`,
+  });
+  const water = new T.Mesh(new T.PlaneGeometry(GSIZE, GSIZE, 1, 1).rotateX(-Math.PI / 2), waterMat);
+  water.frustumCulled = false; water.renderOrder = 2;
+  scene.add(ground, water);
 
   function meshFrom(g) {
     const geo = new T.BufferGeometry();
@@ -749,9 +837,9 @@ const FlowerCore = (() => {
   const collected = new Set();
   const chunks = new Map();        // key -> { mesh, plants, seeds }
   const ripples = [];              // fixed slots mirrored into uRip
-  const state = { t: 0, started: false, view: 'third', tilt: CFG.camera.high.tilt, rings: 0 };
+  const state = { t: 0, started: false, view: 'third', tilt: CFG.camera.high.tilt, rings: 0, orbYaw: 0, orbPitch: -0.12 };
   // The player is a small beetle. `player` is its state (see FlowerCore.stepBug); the mesh is a body plus six stepping legs.
-  const player = Object.assign(C.newBug(2, 2, 0.6), { pitch: 0.05, bob: 0, inWater: false, moving: 0, waterClock: 0 });
+  const player = Object.assign(C.newBug(2, 2, 0.6), { form: 'bug', pitch: 0.05, bob: 0, inWater: false, moving: 0, waterClock: 0 });
   // the bug shares the plant shader and its live uniforms, but never dissolves near the camera
   const bugMat = new T.ShaderMaterial({ side: T.DoubleSide, uniforms: { ...plantMat.uniforms, uNearFade: { value: 0 } }, vertexShader: plantMat.vertexShader, fragmentShader: plantMat.fragmentShader });
   const playerMesh = new T.Group(), bodyMesh = meshFrom(C.bugGeometry()), legGeo = meshFrom(C.legGeometry()).geometry, legs = [];
@@ -762,6 +850,27 @@ const FlowerCore = (() => {
   }
   scene.add(playerMesh);
   const tmpV = new T.Vector3();
+  // the tadpole: a domed body and a ribbon tail whose wave is rebuilt every frame
+  const tadMesh = new T.Group(), tadBody = meshFrom(C.tadpoleBody()); tadBody.material = bugMat; tadBody.frustumCulled = false; tadMesh.add(tadBody);
+  const TN = 10, tailPos = new Float32Array((TN + 1) * 6), tailUV = new Float32Array((TN + 1) * 4), tailIdx = [], FR = CFG.atlas.frond, AS = CFG.atlas.size;
+  for (let i = 0; i <= TN; i++) { const u = i / TN; for (const [k, t] of [[0, 0], [1, 1]]) { tailUV[(i * 2 + k) * 2] = (FR[0] + u * FR[2]) / AS; tailUV[(i * 2 + k) * 2 + 1] = 1 - (FR[1] + t * FR[3]) / AS; } if (i < TN) { const a = i * 2; tailIdx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } }
+  const tailGeo = new T.BufferGeometry(); tailGeo.setAttribute('position', new T.BufferAttribute(tailPos, 3)); tailGeo.setAttribute('uv', new T.BufferAttribute(tailUV, 2));
+  tailGeo.setAttribute('aMotion', new T.BufferAttribute(new Float32Array((TN + 1) * 4), 2)); tailGeo.setAttribute('aBloom', new T.BufferAttribute(new Float32Array((TN + 1) * 2).fill(2), 1)); tailGeo.setIndex(tailIdx);
+  const tail = new T.Mesh(tailGeo, bugMat); tail.frustumCulled = false; tadMesh.add(tail); tadMesh.visible = false; scene.add(tadMesh);
+  function waveTail(phase, effort) {
+    C.tailSpine(phase, effort, TN).forEach(([x, y, z], i) => { const hw = 0.065 * (1 - 0.5 * i / TN); tailPos.set([x, y - hw, z, x, y + hw, z], i * 6); });
+    tailGeo.attributes.position.needsUpdate = true;
+  }
+  // frog-egg spots on shores: where you change form (once earned)
+  const MAXSPOTS = 16, spotPos = new Float32Array(MAXSPOTS * 3), spotGeo = new T.BufferGeometry(); spotGeo.setAttribute('position', new T.BufferAttribute(spotPos, 3));
+  function spotTexture() {
+    const cv = document.createElement('canvas'); cv.width = cv.height = 128; const g = cv.getContext('2d');
+    for (const [x, y, r] of [[64, 60, 22], [40, 74, 17], [88, 76, 18], [56, 96, 15], [80, 44, 14], [36, 46, 13], [96, 100, 12]]) { g.fillStyle = P.paper; g.strokeStyle = P.ink; g.lineWidth = 4; g.beginPath(); g.arc(x, y, r, 0, 6.2832); g.fill(); g.stroke(); g.fillStyle = P.ink; g.beginPath(); g.arc(x + r * 0.2, y - r * 0.1, r * 0.32, 0, 6.2832); g.fill(); }
+    const t = new T.CanvasTexture(cv); t.colorSpace = T.SRGBColorSpace; return t;
+  }
+  const spotDots = new T.Points(spotGeo, new T.PointsMaterial({ map: spotTexture(), size: 0.42, alphaTest: 0.5, transparent: true, fog: false }));
+  spotDots.frustumCulled = false; scene.add(spotDots);
+  const earned = () => collected.size >= CFG.forms.tadpoleAt;
 
   function loadChunk(cx, cz, lod) {
     const key = cx + ',' + cz, old = chunks.get(key);
@@ -770,7 +879,7 @@ const FlowerCore = (() => {
     const g = C.chunkGeometry(ch, () => 0, lod)   // plant color comes from the paint field; aBloom only marks the bug (2);
     const mesh = meshFrom(g); scene.add(mesh);
     if (old) { scene.remove(old.mesh); old.mesh.geometry.dispose(); }
-    chunks.set(key, { lod, mesh, plants: ch.plants, ranges: g.ranges, seeds: old ? old.seeds : ch.seeds.filter(s => !collected.has(s.id)) });
+    chunks.set(key, { lod, mesh, plants: ch.plants, spots: ch.spots, ranges: g.ranges, seeds: old ? old.seeds : ch.seeds.filter(s => !collected.has(s.id)) });
     return true;
   }
   // Near ring builds at full detail right away; far rings (overhead view tilted toward the horizon) build a few per frame.
@@ -827,14 +936,43 @@ const FlowerCore = (() => {
   // remember across visits (this browser only; a missing or blocked store just starts fresh)
   const SAVE_KEY = 'flower.save.v1';
   function save() {
-    try { localStorage.setItem(SAVE_KEY, JSON.stringify({ v: 1, paint: C.packPaint(paint), collected: [...collected], at: [+player.x.toFixed(2), +player.z.toFixed(2), +player.h.toFixed(3)] })); state.dirty = false; } catch (e) { /* storage unavailable */ }
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify({ v: 1, paint: C.packPaint(paint), collected: [...collected], at: [+player.x.toFixed(2), +player.z.toFixed(2), +player.h.toFixed(3)], form: player.form, y: +player.y.toFixed(3) })); state.dirty = false; } catch (e) { /* storage unavailable */ }
   }
   function load() {
     try { const o = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); if (!o || o.v !== 1) return false;
       for (const [k, v] of C.unpackPaint(o.paint)) { paint.set(k, v); shown.set(k, v); }
       for (const id of o.collected || []) collected.add(String(id));
       if (Array.isArray(o.at) && o.at.every(Number.isFinite)) { player.x = o.at[0]; player.z = o.at[1]; player.h = o.at[2]; }
+      if (o.form === 'tadpole' && C.pondDepth(player.x, player.z) > CFG.tadpole.minDepth) { player.form = 'tadpole'; player.y = C.clamp(+o.y || -0.3, -C.pondDepth(player.x, player.z), -0.07); state.orbYaw = player.h; }
       return true; } catch (e) { return false; }
+  }
+
+  // Egg spots: draw the nearby ones; walking (or swimming) into one changes form once the tadpole is earned.
+  function updateSpots(dt) {
+    let n = 0, near = null, nd = Infinity;
+    for (const ch of chunks.values()) for (const sp of ch.spots || []) {
+      if (n < MAXSPOTS) { spotPos.set([sp.x, 0.08 + Math.sin(state.t + sp.x) * 0.02, sp.z], n * 3); n++; }
+      const d = Math.hypot(sp.x - player.x, sp.z - player.z); if (d < nd) { nd = d; near = sp; }
+    }
+    spotGeo.setDrawRange(0, n); spotGeo.attributes.position.needsUpdate = true;
+    spotDots.material.opacity = earned() ? 1 : 0.45;
+    state.formCool = Math.max(0, (state.formCool || 0) - dt);
+    if (!near || !state.started || state.formCool > 0) return;
+    const F = CFG.forms;
+    if (nd > 3) state.leftSpot = true;   // you must wander away before a spot will change you back
+    if (player.form === 'bug' && player.mode === 'ground' && nd < F.spotReach && state.leftSpot !== false) {
+      if (!earned()) { if (state.eggHint !== near.id) { state.eggHint = near.id; say(`frog eggs · they will hatch after ${F.tadpoleAt - collected.size} more seeds`, 3500); } return; }
+      const into = C.findNear(near.x, near.z, (x, z) => C.pondDepth(x, z) > F.intoWater);
+      if (!into) return;
+      Object.assign(player, { form: 'tadpole', x: into[0], z: into[1], y: -0.35, vx: 0, vy: 0, vz: 0 });
+      state.orbYaw = Math.atan2(into[0] - near.x, into[1] - near.z); state.orbPitch = -0.12; state.tadFwd = null; state.formCool = 2; state.leftSpot = false;
+      ripple(true, near.x, near.z, 0.8); say(state.toldSwim ? 'into the water' : 'you hatch into the water · swim where you look', 4500); state.toldSwim = true; state.dirty = true;
+    } else if (player.form === 'tadpole' && state.leftSpot && nd < 1.8 && player.y > -0.7) {
+      const out = C.findNear(near.x, near.z, (x, z) => C.pondValue(x, z) < W.pondThreshold - 0.05);
+      if (!out) return;
+      Object.assign(player, C.newBug(out[0], out[1], Math.atan2(out[0] - near.x, out[1] - near.z)), { form: 'bug' });
+      state.formCool = 2; state.leftSpot = false; ripple(true, near.x, near.z, 0.6); say('back onto land', 3000); state.dirty = true;
+    }
   }
 
   function ripple(big, x, z, amp) {
@@ -864,7 +1002,7 @@ const FlowerCore = (() => {
     let n = 0;
     for (const ch of chunks.values()) {
       for (let i = ch.seeds.length - 1; i >= 0; i--) {
-        const s = ch.seeds[i], [bx, bz] = C.breeze(s.x, s.z, state.t), drift = s.onHead ? 1 : 2;
+        const s = ch.seeds[i], [bx, bz] = C.breeze(s.x, s.z, state.t), drift = s.onHead ? 1 : s.deep ? 0.3 : 2;
         const y = s.y + Math.sin(state.t * 0.8 + s.ph) * (s.onHead ? 0.02 : 0.04);
         if (state.started && C.seedReached(player.x, player.z, s, undefined, player.y, y)) { ch.seeds.splice(i, 1); collected.add(s.id); collect(s, y); continue; }
         if (n < MAXSEEDS) { seedPos.set([s.x + bx * drift, y, s.z + bz * drift], n * 3); n++; }
@@ -876,8 +1014,9 @@ const FlowerCore = (() => {
   function collect(s, y) {
     ripple(true, s.x, s.z, 1);
     brush(s.x, s.z, PT.seedRadius, PT.seedAmount, 1);
-    audio.seed(s.onHead ? 0.85 + Math.random() * 0.15 : (y - CFG.seeds.minY) / (CFG.seeds.maxY - CFG.seeds.minY), 0);
+    audio.seed(s.deep ? Math.random() * 0.15 : s.onHead ? 0.85 + Math.random() * 0.15 : (y - CFG.seeds.minY) / (CFG.seeds.maxY - CFG.seeds.minY), 0);
     const n = collected.size;
+    if (n === CFG.forms.tadpoleAt) { say('the water is calling · look for frog eggs along a shore', 6000); return; }
     if (n === 1) say('color returns where you wake it', 4500);
     else if (n % 12 === 0) say(['the meadow hums', 'everything leans toward you', 'the water carries your song'][(n / 12 - 1) % 3], 4500);
   }
@@ -903,6 +1042,7 @@ const FlowerCore = (() => {
       input.fwd = d ? -dy / Math.max(d, 1) * mag : 0; input.turn = d ? dx / Math.max(d, 1) * mag : 0;
     } else if (e.pointerId === input.lookId) {
       const dx = e.clientX - input.lx, dy = e.clientY - input.ly; input.lx = e.clientX; input.ly = e.clientY; input.lookMoved += Math.abs(dx) + Math.abs(dy);
+      if (player.form === 'tadpole' && state.view !== 'high') { state.orbYaw -= dx * CFG.tadpole.look; state.orbPitch = C.clamp(state.orbPitch - dy * CFG.tadpole.look, -CFG.tadpole.pitchMax, CFG.tadpole.pitchMax); return; }
       player.h -= dx * CFG.player.lookTurn;
       if (state.view === 'high') state.tilt = C.clamp(state.tilt - dy * 0.004, 0, 1); // drag up: swing toward the horizon
       else player.pitch = C.clamp(player.pitch + dy * CFG.player.lookPitch, CFG.camera.pitchMin, CFG.camera.pitchMax);
@@ -1004,32 +1144,55 @@ const FlowerCore = (() => {
     const kf = (keys.has('w') || keys.has('arrowup')) - (keys.has('s') || keys.has('arrowdown'));
     const kt = (keys.has('d') || keys.has('arrowright')) - (keys.has('a') || keys.has('arrowleft'));
     const fwd = C.clamp(input.fwd + kf, -1, 1), turn = C.clamp(input.turn + kt, -1, 1);
-    const ev = C.stepBug(player, fwd, turn, dt, nearPlants());
-    if (ev === 'land') ripple(false, player.x, player.z, 0.4);
-    if (ev === 'top') { if (!state.toldTop) { state.toldTop = true; say('the view from up here', 3500); } }
-    if (ev === 'climb' && !state.toldClimb) { state.toldClimb = true; say('climbing', 2000); }
     player.moving += ((Math.abs(fwd) > 0.05 ? 1 : 0) - player.moving) * Math.min(1, dt * 4);
     player.bob += dt * (3 + 5 * Math.abs(fwd));
-    player.inWater = player.mode === 'ground' && C.isWater(player.x, player.z);
-    if (player.inWater && Math.abs(fwd) > 0.05) { player.waterClock += dt; if (player.waterClock > CFG.player.waterRippleEvery) { player.waterClock = 0; ripple(false, player.x, player.z, 0.35); } }
-    // draw the bug where the breeze and ripples have moved the plant it is on (same field as the shaders)
-    const pose = C.bugPose(player), sw = C.bugSway(player), [bx, bz] = C.breeze(player.x, player.z, state.t);
-    const rf = C.rippleField(player.x, player.z, state.t, ripples);
-    const lift = player.mode === 'ground' ? (player.inWater ? 0.01 + Math.sin(state.t * 1.3) * 0.012 : Math.abs(Math.sin(player.bob)) * 0.006 * player.moving) + rf.lift * 0.8 : rf.lift * 0.4 * sw;
-    state.drawPos = [pose.pos[0] + (bx + rf.px) * sw, pose.pos[1] + lift, pose.pos[2] + (bz + rf.pz) * sw];
-    playerMesh.position.set(...state.drawPos);
-    playerMesh.up.set(...pose.up); playerMesh.lookAt(tmpV.set(state.drawPos[0] + pose.fwd[0], state.drawPos[1] + pose.fwd[1], state.drawPos[2] + pose.fwd[2]));
-    for (const leg of legs) { const { sd, k, base } = leg.userData; leg.rotation.y = base + Math.sin(player.bob * 1.6 + k * 2.1 + (sd > 0 ? Math.PI : 0)) * 0.45 * player.moving * sd; }
-    playerMesh.visible = state.view !== 'first';
-    playerMesh.scale.setScalar(state.view === 'high' ? 4 : 1); // stay findable from above
+    let pose;
+    if (player.form === 'tadpole') {
+      // joystick: up/down swims toward/away from where the camera looks; sideways turns the orbit
+      state.orbYaw -= turn * CFG.player.turn * dt;
+      const dir = C.orbitDir(state.orbYaw, state.orbPitch);
+      C.stepTadpole(player, fwd, dt, dir); player.h = state.orbYaw;
+      const sp = Math.hypot(player.vx, player.vy, player.vz);
+      if (sp > 0.03) { const vy = C.clamp(player.vy / sp, -0.85, 0.85), hz = Math.sqrt(1 - vy * vy), hn = Math.hypot(player.vx, player.vz) || 1; state.tadFwd = [player.vx / hn * hz, vy, player.vz / hn * hz]; }
+      const tf = state.tadFwd || [Math.sin(player.h), 0, Math.cos(player.h)];
+      state.drawPos = [player.x, player.y + Math.sin(state.t * 1.7) * 0.008, player.z];
+      tadMesh.position.set(...state.drawPos); tadMesh.up.set(0, 1, 0); tadMesh.lookAt(tmpV.set(state.drawPos[0] + tf[0], state.drawPos[1] + tf[1], state.drawPos[2] + tf[2]));
+      waveTail(state.t * (4 + 9 * sp), Math.min(1, 0.25 + sp * 1.2));
+      if (player.y > -0.2 && sp > 0.2) { player.waterClock += dt; if (player.waterClock > 0.6) { player.waterClock = 0; ripple(false, player.x, player.z, 0.25); } }
+      pose = { pos: state.drawPos, fwd: dir, up: [0, 1, 0] };
+    } else {
+      const ev = C.stepBug(player, fwd, turn, dt, nearPlants());
+      if (ev === 'land') ripple(false, player.x, player.z, 0.4);
+      if (ev === 'top') { if (!state.toldTop) { state.toldTop = true; say('the view from up here', 3500); } }
+      if (ev === 'climb' && !state.toldClimb) { state.toldClimb = true; say('climbing', 2000); }
+      player.inWater = player.mode === 'ground' && C.isWater(player.x, player.z);
+      if (player.inWater && Math.abs(fwd) > 0.05) { player.waterClock += dt; if (player.waterClock > CFG.player.waterRippleEvery) { player.waterClock = 0; ripple(false, player.x, player.z, 0.35); } }
+      // draw the bug where the breeze and ripples have moved the plant it is on (same field as the shaders)
+      pose = C.bugPose(player); const sw = C.bugSway(player), [bx, bz] = C.breeze(player.x, player.z, state.t);
+      const rf = C.rippleField(player.x, player.z, state.t, ripples);
+      const lift = player.mode === 'ground' ? (player.inWater ? 0.01 + Math.sin(state.t * 1.3) * 0.012 : Math.abs(Math.sin(player.bob)) * 0.006 * player.moving) + rf.lift * 0.8 : rf.lift * 0.4 * sw;
+      state.drawPos = [pose.pos[0] + (bx + rf.px) * sw, pose.pos[1] + lift, pose.pos[2] + (bz + rf.pz) * sw];
+      playerMesh.position.set(...state.drawPos);
+      playerMesh.up.set(...pose.up); playerMesh.lookAt(tmpV.set(state.drawPos[0] + pose.fwd[0], state.drawPos[1] + pose.fwd[1], state.drawPos[2] + pose.fwd[2]));
+      for (const leg of legs) { const { sd, k, base } = leg.userData; leg.rotation.y = base + Math.sin(player.bob * 1.6 + k * 2.1 + (sd > 0 ? Math.PI : 0)) * 0.45 * player.moving * sd; }
+    }
+    playerMesh.visible = player.form === 'bug' && state.view !== 'first'; tadMesh.visible = player.form === 'tadpole' && state.view !== 'first';
+    playerMesh.scale.setScalar(state.view === 'high' ? 4 : 1); tadMesh.scale.setScalar(state.view === 'high' ? 4 : 1); // stay findable from above
+    updateSpots(dt);
     if (player.moving > 0.3) { state.walkClock = (state.walkClock || 0) + dt; if (state.walkClock > 0.25) { brush(player.x, player.z, PT.walkRadius, PT.walkRate * state.walkClock, PT.walkCap); state.walkClock = 0; } }
     updateChunks(); updateSeeds(dt); recenterPaint(false); stepPaint(dt); stepSky(dt);
     state.saveClock = (state.saveClock || 0) + dt; if (state.dirty && state.saveClock > PT.saveEvery) { state.saveClock = 0; save(); }
-    ground.position.set(Math.round(player.x), 0, Math.round(player.z));
+    ground.position.set(Math.round(player.x / GCELL) * GCELL, 0, Math.round(player.z / GCELL) * GCELL); water.position.set(ground.position.x, 0, ground.position.z);
 
     // camera
     const fx = Math.sin(player.h), fz = Math.cos(player.h), [px, py, pz] = state.drawPos;
-    if (state.view === 'third') {
+    if (state.view === 'third' && player.form === 'tadpole') {   // orbit: free all the way around, tilt nearly straight up or down
+      const d = CFG.tadpole.orbitDist, dir = pose.fwd;
+      camPos.set(px - dir[0] * d, py - dir[1] * d, pz - dir[2] * d); camLook.set(px, py, pz);
+      camera.position.lerp(camPos, 1 - Math.exp(-dt * 7)); camera.lookAt(camLook);
+    } else if (state.view === 'first' && player.form === 'tadpole') {
+      const dir = pose.fwd; camera.position.set(px + dir[0] * 0.06, py + dir[1] * 0.06, pz + dir[2] * 0.06); camera.lookAt(px + dir[0] * 5, py + dir[1] * 5, pz + dir[2] * 5);
+    } else if (state.view === 'third') {
       const c3 = CFG.camera.third;
       if (player.mode === 'stem') {         // from out beside the stem, looking up the way you are climbing
         camPos.set(px + pose.up[0] * 0.7, py - 0.05 + player.pitch * 0.6, pz + pose.up[2] * 0.7); camLook.set(px, py + 0.18, pz);
@@ -1054,7 +1217,13 @@ const FlowerCore = (() => {
       const cp = Math.cos(player.pitch), sp = Math.sin(player.pitch);
       camera.lookAt(ex + (pose.fwd[0] * cp + pose.up[0] * sp) * 5, ey + (pose.fwd[1] * cp + pose.up[1] * sp) * 5, ez + (pose.fwd[2] * cp + pose.up[2] * sp) * 5);
     }
+    // under the surface: the world goes quiet and tinted, and you see only a little way
+    if (camera.position.y < -0.01) {
+      uwCol.set(PT.sketch.water).lerp(uwInk.set(PT.sketch.ink), 0.28).lerp(uwPaint.set(P.water).lerp(uwInk.set(P.ink), 0.45), shownAt(player.x, player.z));
+      shared.uFog.value.set(uwCol.r, uwCol.g, uwCol.b); renderer.setClearColor(uwCol); shared.uFogNear.value = 0.4; shared.uFogFar.value = 9; state.wasUnder = true;
+    } else if (state.wasUnder) { state.wasUnder = false; if (state.view !== 'high') { shared.uFogNear.value = CFG.camera.fogNear; shared.uFogFar.value = CFG.camera.fogFar; } }
   }
+  const uwCol = new T.Color(), uwInk = new T.Color(), uwPaint = new T.Color();
 
   let last = performance.now();
   function frame(now) { const dt = Math.min(0.05, (now - last) / 1000); last = now; update(dt); renderer.render(scene, camera); requestAnimationFrame(frame); }
@@ -1107,7 +1276,7 @@ const FlowerCore = (() => {
     say('wander. some seeds rest high in the flowers.', 4500);
   });
 
-  window.__flower = { toggleMap, paint, brush, updateChunks, state, player, chunks, ripples, pulse, toggleView, nextLook, nextColors, collected, renderer }; // for tests and tinkering
+  window.__flower = { collected, updateSpots, earned, toggleMap, paint, brush, updateChunks, state, player, chunks, ripples, pulse, toggleView, nextLook, nextColors, collected, renderer }; // for tests and tinkering
   const resumed = load();
   if (!resumed) (function spawn() { for (let r = 0; r < 200; r += 0.5) for (let a = 0; a < 6.28; a += 0.3) { const x = 2 + Math.cos(a) * r, z = 2 + Math.sin(a) * r; if (C.zoneAt(x, z) === 'meadow' && C.pondValue(x, z) < W.pondThreshold - 0.4) { player.x = x; player.z = z; return; } } })();
   if (!resumed) { brush(player.x, player.z, PT.startRadius, 1, 1); for (const k of washing) { shown.set(k, paint.get(k)); } washing.clear(); }

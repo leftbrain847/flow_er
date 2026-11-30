@@ -11,8 +11,8 @@ A calm, open-world wanderer for phones. There's no timer, score or fail state. T
 ## Forms (the life cycle)
 | Form | Layer | Verb | Camera | Status |
 |---|---|---|---|---|
-| **Bug** (start) | ground, stems, flower heads | walk, **climb** stems, walk on heads, drift down off the edge | behind / first / overhead | building now |
-| **Tadpole** | underwater | swim in 3D | orbit: free 360° around, 180° up/down (look up at the surface from below, down into the depths) | next |
+| **Bug** (start) | ground, stems, flower heads | walk, **climb** stems, walk on heads, drift down off the edge | behind / first / overhead | done |
+| **Tadpole** | underwater | swim in 3D | orbit: free 360° around, 180° up/down (look up at the surface from below, down into the depths) | building now |
 | **Dragonfly** | air | fly, ride gusts | behind / overhead / horizon | later |
 
 - The flower is cut as the main form. It may come back as a short optional intro: a seed that becomes the bug.
@@ -46,7 +46,7 @@ A calm, open-world wanderer for phones. There's no timer, score or fail state. T
 
 ## Build plan
 1. **Bug + climbing** (done, #3): bug replaces the flower; climb stems, walk on flower heads, drift down; seeds on heads reward climbing.
-2. **Painted world + map** (this PR): one paint field (sparse cells, saved locally) drives ground, plants, sky and a sketchbook map. Seeds paint fully; walking only tints (cap 0.4).
-3. **Tadpole**: underwater layer, orbit camera, form switching at resting spots, deep-water seeds.
+2. **Painted world + map** (done, #4): one paint field (sparse cells, saved locally) drives ground, plants, sky and a sketchbook map. Seeds paint fully; walking only tints (cap 0.4).
+3. **Tadpole** (this PR): sculpted pond beds with depth contours, see-through surface (light lines from below), underwater fog, weeds, deep seeds; swims where the camera looks; orbit 360° around and ±88° up/down; earned after 6 seeds; switch both ways at frog-egg spots (must wander off before a spot switches you back).
 4. **Regions/seasons + modes** (#6, #11), then **melody memory** (#4), then the rest of the backlog.
 5. **Dragonfly**.

@@ -66,10 +66,10 @@ test('chunks are deterministic and plants sit in the right zones', () => {
     for (const p of ch.plants) {
       n++;
       const z = C.zoneAt(p.x, p.z);
-      if (p.kind === 'lily') assert.equal(z, 'pond'); else if (p.kind === 'reeds') assert.equal(z, 'shore'); else assert.ok(z === 'meadow' || z === 'field', `${p.kind} in ${z}`);
+      if (p.kind === 'lily' || p.kind === 'weed') assert.equal(z, 'pond'); else if (p.kind === 'reeds') assert.equal(z, 'shore'); else assert.ok(z === 'meadow' || z === 'field', `${p.kind} in ${z}`);
       assert.ok(p.x >= cx * W.chunk && p.x < (cx + 1) * W.chunk);
     }
-    const ground = ch.seeds.filter(x => !x.onHead).length; assert.ok(ground >= W.seedsPerChunk[0] && ground <= W.seedsPerChunk[1]);
+    const ground = ch.seeds.filter(x => !x.onHead && !x.deep).length; assert.ok(ground >= W.seedsPerChunk[0] && ground <= W.seedsPerChunk[1]);
   }
   assert.ok(n > 500, `only ${n} plants`);
 });
@@ -241,5 +241,63 @@ test('bug model is well-formed', () => {
     assert.equal(g.uv.length, g.pos.length / 3 * 2);
     for (const v of g.pos) assert.ok(Number.isFinite(v));
     for (const i of g.idx) assert.ok(i < g.pos.length / 3);
+  }
+});
+
+// ---- ponds and the tadpole ----
+const deepSpot = () => { for (let x = -200; x < 200; x += 1) for (let z = -200; z < 200; z += 1) if (C.pondDepth(x, z) > 1.5) return [x, z]; throw new Error('no deep water'); };
+
+test('ponds have depth: zero on land, deepening from the shore', () => {
+  const W = C.CONFIG.world; let land = 0, deep = 0;
+  for (let x = -150; x < 150; x += 2) for (let z = -150; z < 150; z += 2) {
+    const d = C.pondDepth(x, z), pv = C.pondValue(x, z);
+    if (pv <= W.pondThreshold) { assert.equal(d, 0); land++; } else { assert.ok(d >= 0 && d <= C.CONFIG.water.depth); if (d > 1) deep++; }
+  }
+  assert.ok(land > 0 && deep > 0);
+});
+
+test('tadpole swims where it is pointed, stays between bed and surface, never leaves the water', () => {
+  const TP = C.CONFIG.tadpole, [x, z] = deepSpot(), t = { x, y: -0.5, z };
+  for (let i = 0; i < 400; i++) C.stepTadpole(t, 1, 0.05, C.orbitDir(0.3, 1.2));      // up and forward
+  assert.ok(Math.abs(t.y + TP.surfaceGap) < 1e-9, 'stops just under the surface');
+  for (let i = 0; i < 400; i++) C.stepTadpole(t, 1, 0.05, C.orbitDir(0.3, -1.5));     // dive
+  assert.ok(t.y >= -C.pondDepth(t.x, t.z) + TP.bedGap - 1e-6, 'never through the bed');
+  const evs = new Set(); for (let i = 0; i < 4000; i++) { evs.add(C.stepTadpole(t, 1, 0.05, C.orbitDir(1.1, 0))); assert.ok(C.pondDepth(t.x, t.z) >= TP.minDepth - 1e-9, 'still in the water'); }
+  assert.ok(evs.has('shallows'), 'reached the shallows and slid along them');
+});
+
+test('orbit camera direction covers all the way around and nearly straight up and down', () => {
+  const pm = C.CONFIG.tadpole.pitchMax;
+  assert.ok(pm > 1.5 && pm < Math.PI / 2, '~88° each way: a 180° vertical orbit without flipping');
+  const up = C.orbitDir(0, pm), down = C.orbitDir(2, -pm);
+  assert.ok(up[1] > 0.99 && down[1] < -0.99);
+  for (let a = 0; a < 6.28; a += 0.5) assert.ok(Math.abs(Math.hypot(...C.orbitDir(a, 0.3)) - 1) < 1e-9);
+});
+
+test('ponds hold deep seeds, weeds on the bed and frog-egg spots on shores', () => {
+  let deepSeeds = 0, weeds = 0, spots = 0;
+  for (let cx = -4; cx <= 4; cx++) for (let cz = -4; cz <= 4; cz++) {
+    const ch = C.generateChunk(cx, cz);
+    for (const s of ch.seeds) if (s.deep) { deepSeeds++; assert.ok(s.y < -0.3 && s.y > -C.pondDepth(s.x, s.z)); assert.ok(!C.seedReached(s.x, s.z, s, undefined, 0, s.y), 'not from the surface'); }
+    for (const p of ch.plants) if (p.kind === 'weed') { weeds++; assert.ok(Math.abs(p.y0 + C.pondDepth(p.x, p.z)) < 1e-9, 'rooted on the bed'); }
+    for (const sp of ch.spots) { spots++; assert.equal(C.zoneAt(sp.x, sp.z), 'shore'); }
+  }
+  assert.ok(deepSeeds > 5 && weeds > 5 && spots > 2, `${deepSeeds} deep seeds, ${weeds} weeds, ${spots} spots`);
+});
+
+test('tail waves more when swimming hard', () => {
+  const amp = e => Math.max(...C.tailSpine(1, e).map(p => Math.abs(p[0])));
+  assert.ok(amp(1) > amp(0) * 2);
+  assert.equal(C.tailSpine(0, 0.5).length, 11);
+});
+
+test('shore line math: the analytic gradient used by the shader matches the pond field', () => {
+  // mirrors shoreDist() in the ground shader: if pondValue changes, this test catches a stale gradient
+  const grad = (x, z) => { const a = x * 0.071 + 1.3, b = z * 0.063 - 0.7, c = (x + z) * 0.041 + 2.1, d = x * 0.13 - z * 0.11; return [0.071 * Math.cos(a) * Math.cos(b) + 0.0246 * Math.cos(c) - 0.0455 * Math.sin(d), -0.063 * Math.sin(a) * Math.sin(b) + 0.0246 * Math.cos(c) + 0.0385 * Math.sin(d)]; };
+  const h = 1e-4;
+  for (const [x, z] of [[0, 0], [13, -40], [-77, 21], [150, 150]]) {
+    const [gx, gz] = grad(x, z);
+    assert.ok(Math.abs(gx - (C.pondValue(x + h, z) - C.pondValue(x - h, z)) / (2 * h)) < 1e-4);
+    assert.ok(Math.abs(gz - (C.pondValue(x, z + h) - C.pondValue(x, z - h)) / (2 * h)) < 1e-4);
   }
 });
