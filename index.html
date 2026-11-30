@@ -28,6 +28,9 @@
   #begin.gone { opacity: 0; pointer-events: none; transition: opacity 1.6s ease; }
   #stick { position: fixed; width: 112px; height: 112px; margin: -56px 0 0 -56px; border-radius: 50%; border: 1.5px solid rgba(251,247,242,.55); pointer-events: none; opacity: 0; transition: opacity .3s; }
   #stick.on { opacity: 1; }
+  #stick.ghost { opacity: .6; left: 24%; top: 76%; }
+  #stick.ghost #knob { animation: nudge 1.8s ease-in-out infinite; }
+  @keyframes nudge { 0%, 100% { transform: translate(0, 0); } 50% { transform: translate(0, -28px); } }
   #knob { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; background: rgba(251,247,242,.45); }
   #msg { position: fixed; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); top: 16%; text-align: center; color: #fbf7f2; background: rgba(20,24,60,.48); padding: 8px 18px; border-radius: 22px; font: italic 300 clamp(20px, 5.5vw, 30px)/1.3 Georgia, serif; opacity: 0; transition: opacity 2.5s ease; pointer-events: none; text-shadow: 0 1px 10px rgba(31,47,168,.35); }
   #msg.on { opacity: 1; }
@@ -1132,9 +1135,12 @@ const FlowerCore = (() => {
         if (fl) m.task = { id: fl.id, t: 0 }; else m.rest = 2;
       }
       let target;
-      const found = m.task && findPlant(m.task.id);
+      const lead = m === moths[0] && collected.size < 1 && state.started && nearestSeed();   // the guide: lead you to your first seed
+      if (lead) m.task = null;
+      const found = !lead && m.task && findPlant(m.task.id);
       if (m.task && !found) m.task = null;
-      if (found) {
+      if (lead) target = [lead.x, lead.y + 0.25, lead.z];
+      else if (found) {
         const [ch, i] = found, fl = ch.plants[i], hf = C.headFrame(fl), [bx, bz] = C.breeze(hf.c[0], hf.c[2], state.t);
         target = [hf.c[0] + hf.n[0] * 0.14 + bx, hf.c[1] + hf.n[1] * 0.14, hf.c[2] + hf.n[2] * 0.14 + bz];
         if (Math.hypot(m.x - target[0], m.y - target[1], m.z - target[2]) < 0.25) {
@@ -1369,6 +1375,24 @@ const FlowerCore = (() => {
     for (const [ff, d, t] of [[f, bendData, bendTex], [camField, camData, camTex]]) { const was = ff.live; C.bendStep(ff, dt); if (was || ff.live) { C.bendEncode(ff, d); t.needsUpdate = true; } }
   }
 
+  // A gentle first-steps guide: one hint at a time, staying until you've done it; a moth leads you to your first seed.
+  const guide = { step: 0, moved: 0, looked: false, t: 0, last: null };
+  const STEPS = [
+    { text: 'drag on the left side to wander', done: () => guide.moved > 1.5 },
+    { text: 'follow the moth to a singing seed', done: () => collected.size >= 1 },
+    { text: 'drag on the right to look around · tap there to send a ripple', done: () => guide.looked },
+    { text: 'walk straight into a flower stem to climb it', done: () => !!state.toldClimb },
+  ];
+  function stepGuide(dt) {
+    if (!state.started || guide.step >= STEPS.length) return;
+    if (guide.last) guide.moved += Math.hypot(player.x - guide.last[0], player.z - guide.last[1]); guide.last = [player.x, player.z];
+    if (guide.step > 0) stickEl.classList.remove('ghost');
+    const st = STEPS[guide.step];
+    if (st.done()) { guide.step++; guide.t = 1.2; msgEl.classList.remove('on'); return; }
+    guide.t -= dt; if (guide.t <= 0) { say(st.text, 8000); guide.t = 9; }
+  }
+  function nearestSeed() { let best = null, bd = 40; for (const ch of chunks.values()) for (const s of ch.seeds) { if (s.onHead || s.deep || s.sky) continue; const d = Math.hypot(s.x - player.x, s.z - player.z); if (d < bd) { bd = d; best = s; } } return best; }
+
   function ripple(big, x, z, amp) {
     const k = C.addRipple(ripples, big, x, z, state.t, amp);
     shared.uRip.value[k].set(x, z, state.t, amp);
@@ -1437,6 +1461,7 @@ const FlowerCore = (() => {
       input.fwd = d ? -dy / Math.max(d, 1) * mag : 0; input.turn = d ? dx / Math.max(d, 1) * mag : 0;
     } else if (e.pointerId === input.lookId) {
       const dx = e.clientX - input.lx, dy = e.clientY - input.ly; input.lx = e.clientX; input.ly = e.clientY; input.lookMoved += Math.abs(dx) + Math.abs(dy);
+      if (Math.abs(dx) + Math.abs(dy) > 2) guide.looked = true;
       if (player.form === 'dragonfly' && state.view !== 'high') { player.h -= dx * CFG.dragonfly.look; player.p = C.clamp((player.p || 0) - dy * CFG.dragonfly.look, -CFG.dragonfly.pitchMax, CFG.dragonfly.pitchMax); return; }
       if (player.form === 'tadpole' && state.view !== 'high') { state.orbYaw -= dx * CFG.tadpole.look; state.orbPitch = C.clamp(state.orbPitch - dy * CFG.tadpole.look, -CFG.tadpole.pitchMax, CFG.tadpole.pitchMax); return; }
       player.h -= dx * CFG.player.lookTurn;
@@ -1445,7 +1470,7 @@ const FlowerCore = (() => {
     }
   });
   const release = e => {
-    if (e.pointerId === input.stickId) { input.stickId = null; input.fwd = input.turn = 0; stickEl.classList.remove('on'); }
+    if (e.pointerId === input.stickId) { stickEl.classList.remove('ghost'); input.stickId = null; input.fwd = input.turn = 0; stickEl.classList.remove('on'); }
     if (e.pointerId === input.lookId) {
       if (input.lookMoved < 10 && performance.now() - input.lookStart < 300) pulse();
       input.lookId = null;
@@ -1455,7 +1480,7 @@ const FlowerCore = (() => {
   addEventListener('keydown', e => { keys.add(e.key.toLowerCase()); if (e.key === ' ') pulse(); if (e.key === 'v') toggleView(); });
   addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
 
-  function pulse() { ripple(true, player.x, player.z, CFG.player.pulseAmp); audio.pulse(); }
+  function pulse() { guide.looked = true; ripple(true, player.x, player.z, CFG.player.pulseAmp); audio.pulse(); }
   const VIEWS = { third: 'behind', first: 'first person', high: 'overhead' };
   function toggleView(to) {
     const order = Object.keys(VIEWS); state.view = VIEWS[to] ? to : order[(order.indexOf(state.view) + 1) % order.length];
@@ -1597,7 +1622,7 @@ const FlowerCore = (() => {
     playerMesh.scale.setScalar(state.view === 'high' ? 4 : 1); tadMesh.scale.setScalar(state.view === 'high' ? 4 : 1); nymphMesh.scale.setScalar(state.view === 'high' ? 4 : 1); flyMesh.scale.setScalar(state.view === 'high' ? 4 : 1); // stay findable from above
     updateSpots(dt);
     stepBend(dt);
-    stepWind(dt); updateCreatures(dt);
+    stepWind(dt); updateCreatures(dt); stepGuide(dt);
     audio.tick(dt, { zone: C.zoneAt(player.x, player.z), form: player.form, moving: player.moving > 0.3 || (player.form === 'dragonfly' && player.speed > 0.6), speed: player.speed || 0, under: camera.position.y < -0.01, paint: shownAt(player.x, player.z) });
     if (player.moving > 0.3) { state.walkClock = (state.walkClock || 0) + dt; if (state.walkClock > 0.25) { brush(player.x, player.z, PT.walkRadius, PT.walkRate * state.walkClock, PT.walkCap); state.walkClock = 0; } }
     updateChunks(); updateSeeds(dt); recenterPaint(false); stepPaint(dt); stepSky(dt);
@@ -1748,10 +1773,10 @@ const FlowerCore = (() => {
   beginEl.addEventListener('click', () => {
     state.started = true; beginEl.classList.add('gone'); viewEl.hidden = false; lookEl.hidden = false; mapBtn.hidden = false; lookEl.textContent = 'look: ' + CFG.style; colorsEl.hidden = false; colorsEl.textContent = 'colors: ' + CFG.colors;
     if (audio.start()) muteEl.hidden = false;
-    say('wander. some seeds rest high in the flowers.', 4500);
+    stickEl.classList.add('ghost');
   });
 
-  window.__flower = { camera, audio, setPollen, pollen, camField, bendField, koiList, moths, becomeDragonfly, earnedFly, setWaterForm, shared, collected, updateSpots, earned, toggleMap, paint, brush, updateChunks, state, player, chunks, ripples, pulse, toggleView, nextLook, nextColors, collected, renderer }; // for tests and tinkering
+  window.__flower = { guide, camera, audio, setPollen, pollen, camField, bendField, koiList, moths, becomeDragonfly, earnedFly, setWaterForm, shared, collected, updateSpots, earned, toggleMap, paint, brush, updateChunks, state, player, chunks, ripples, pulse, toggleView, nextLook, nextColors, collected, renderer }; // for tests and tinkering
   const resumed = load();
   if (!resumed) (function spawn() { for (let r = 0; r < 200; r += 0.5) for (let a = 0; a < 6.28; a += 0.3) { const x = 2 + Math.cos(a) * r, z = 2 + Math.sin(a) * r; if (C.zoneAt(x, z) === 'meadow' && C.pondValue(x, z) < W.pondThreshold - 0.4) { player.x = x; player.z = z; return; } } })();
   if (!resumed) { brush(player.x, player.z, PT.startRadius, 1, 1); for (const k of washing) { shown.set(k, paint.get(k)); } washing.clear(); }
