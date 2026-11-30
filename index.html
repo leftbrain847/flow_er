@@ -98,6 +98,14 @@ const FlowerCore = (() => {
              leaf: [0, 512, 1024, 384], frond: [1024, 512, 1024, 384], grass: [0, 896, 384, 1152], stem: [384, 896, 128, 1152], shell: [512, 896, 512, 512], wing: [1024, 896, 1024, 320] },
     // Music: key/mode + chord-tone melody, ported in miniature from the jam band (leftbrain847/sound).
     // Notes sound the instant a seed is touched: no beat grid, no percussion. Timbres are placeholders.
+    // Sound MVP (from the jam band: key + mode, Roman-numeral progressions, guide-tone chord-tone melody, voice-leading).
+    // Each ecosystem has its own mode; nothing is on a grid; no percussion. Each form has its own voice.
+    sound: {
+      zoneModes: { meadow: 'major', field: 'mixolydian', shore: 'dorian', pond: 'dorian' },
+      progressions: { major: ['I', 'vi', 'IV', 'V', 'I', 'iii', 'IV', 'ii'], mixolydian: ['I', 'VII', 'IV', 'I', 'v', 'IV'], dorian: ['i', 'IV', 'i', 'VII', 'v', 'IV'] },
+      arpRange: [62, 81], bassRange: [38, 50], arpGap: [1.1, 3.2], arpGapStill: [2.6, 6], motifLen: 8, motifEvery: [22, 40],
+      restAfter: 8, reverbSecs: 3.2, underwaterHz: 650, gains: { pad: 0.045, bass: 0.035, arp: 0.07, motif: 0.06, breath: 0.05, reverb: 0.35 },
+    },
     music: { keyPc: 2, mode: 'major', progression: ['I', 'vi', 'IV', 'ii', 'I', 'iii', 'IV', 'V'], chordSecsMin: 16, chordSecsMax: 30,
              leadRange: [62, 86], padRange: [48, 67], padVoices: 4, noteDecay: 3.4, noteGain: 0.16, pulseGain: 0.07, padGain: 0.045, delay: 0.43, feedback: 0.33 },
   };
@@ -648,9 +656,27 @@ const FlowerCore = (() => {
     return out.sort((a, b) => a - b);
   }
   const midiHz = m => 440 * Math.pow(2, (m - 69) / 12);
+  // ---- sound MVP: pure parts ----
+  const modeForZone = zone => CONFIG.sound.zoneModes[zone] || 'major';
+  const progressionFor = mode => CONFIG.sound.progressions[mode] || CONFIG.sound.progressions.major;
+  // Arpeggio note: a chord tone near the last one, stepping mostly by one chord tone up or down (a clean-guitar figure).
+  function nextArpNote(chord, prev, rg, r) {
+    const tones = []; for (let p = rg[0]; p <= rg[1]; p++) if (chord.pcs.includes(mod(p, 12))) tones.push(p);
+    if (prev == null) return tones[Math.floor(tones.length * (0.3 + 0.4 * r()))];
+    let i = tones.reduce((bi, p, k) => Math.abs(p - prev) < Math.abs(tones[bi] - prev) ? k : bi, 0);
+    const step = r() < 0.15 ? 2 : 1; i += r() < 0.55 ? step : -step;
+    if (i < 0) i = 1; if (i >= tones.length) i = tones.length - 2;
+    return tones[clamp(i, 0, tones.length - 1)];
+  }
+  // Your melody, remembered: replay the motif re-fitted to the current chord (each note to the nearest chord tone, keeping contour).
+  function motifToChord(motif, chord, rg) {
+    return motif.map(n => { let best = null; for (const pc of chord.pcs) { const p = nearestPitch(pc, rg, n); if (best == null || Math.abs(p - n) < Math.abs(best - n)) best = p; } return best; });
+  }
+  // Unhurried timing: a gap somewhere in [a, b], never on a grid.
+  const gapIn = ([a, b], r) => a + (b - a) * (0.5 * r() + 0.5 * r());
 
   setPalette('coral');
-  return { CONFIG, makeBendField, bendRecenter, bendStamp, bendStep, bendEncode, bendAt, bendPoint, setStyle, setPalette, obstacleRadius, avoid, pondDepth, orbitDir, stepTadpole, findNear, tadpoleBody, nymphBody, tailSpine, stepKoi, stepMoth, nextBlossom, HEAD_VERTS, stepFly, dragonflyBody, wingGeometry, cellKey, paintBrush, paintAt, packPaint, unpackPaint, mod, clamp, rng, hash, pondValue, fieldValue, isWater, zoneAt, breeze, rippleField, addRipple, generateChunk, chunkGeometry, overheadCamera, stemPoint, headFrame, headPoint, findStem, newBug, stepBug, bugPose, bugSway, bugGeometry, legGeometry, seedReached,
+  return { CONFIG, modeForZone, progressionFor, nextArpNote, motifToChord, gapIn, makeBendField, bendRecenter, bendStamp, bendStep, bendEncode, bendAt, bendPoint, setStyle, setPalette, obstacleRadius, avoid, pondDepth, orbitDir, stepTadpole, findNear, tadpoleBody, nymphBody, tailSpine, stepKoi, stepMoth, nextBlossom, HEAD_VERTS, stepFly, dragonflyBody, wingGeometry, cellKey, paintBrush, paintAt, packPaint, unpackPaint, mod, clamp, rng, hash, pondValue, fieldValue, isWater, zoneAt, breeze, rippleField, addRipple, generateChunk, chunkGeometry, overheadCamera, stemPoint, headFrame, headPoint, findStem, newBug, stepBug, bugPose, bugSway, bugGeometry, legGeometry, seedReached,
            MODES, scalePcs, romanChord, rankInterval, nearestPitch, seedNote, voicePad, midiHz };
 })();
 </script>
@@ -1572,6 +1598,7 @@ const FlowerCore = (() => {
     updateSpots(dt);
     stepBend(dt);
     stepWind(dt); updateCreatures(dt);
+    audio.tick(dt, { zone: C.zoneAt(player.x, player.z), form: player.form, moving: player.moving > 0.3 || (player.form === 'dragonfly' && player.speed > 0.6), speed: player.speed || 0, under: camera.position.y < -0.01, paint: shownAt(player.x, player.z) });
     if (player.moving > 0.3) { state.walkClock = (state.walkClock || 0) + dt; if (state.walkClock > 0.25) { brush(player.x, player.z, PT.walkRadius, PT.walkRate * state.walkClock, PT.walkCap); state.walkClock = 0; } }
     updateChunks(); updateSeeds(dt); recenterPaint(false); stepPaint(dt); stepSky(dt);
     state.saveClock = (state.saveClock || 0) + dt; if (state.dirty && state.saveClock > PT.saveEvery) { state.saveClock = 0; save(); }
@@ -1605,9 +1632,12 @@ const FlowerCore = (() => {
       const k = 1 - Math.exp(-dt * 4); camera.position.lerp(camPos, k);
       camera.lookAt(camLook);
     } else if (state.view === 'high') {
-      const oc = C.overheadCamera(player.x, player.z, player.h, state.tilt);
-      camPos.set(...oc.pos); camLook.set(...oc.look);
-      const k = 1 - Math.exp(-dt * 3); camera.position.lerp(camPos, k); camera.lookAt(camLook);
+      // Locked to you: position follows rigidly (you stay at one hinge point on screen); only the turn and tilt are smoothed.
+      let dh = player.h - (state.camH ?? player.h); dh = Math.atan2(Math.sin(dh), Math.cos(dh)); state.camH = (state.camH ?? player.h) + dh * (1 - Math.exp(-dt * 4));
+      state.camTilt = (state.camTilt ?? state.tilt) + (state.tilt - (state.camTilt ?? state.tilt)) * (1 - Math.exp(-dt * 6));
+      const oc = C.overheadCamera(px, pz, state.camH, state.camTilt);
+      camPos.set(oc.pos[0], oc.pos[1] + py, oc.pos[2]); camLook.set(oc.look[0], oc.look[1] + py, oc.look[2]);
+      camera.position.copy(camPos); camera.lookAt(camLook);
       shared.uFogNear.value = oc.fogNear; shared.uFogFar.value = oc.fogFar; state.rings = oc.rings;
       plantMat.uniforms.uNearFade.value = CFG.camera.nearFade.high * (1 - 0.65 * state.tilt);
     } else {
@@ -1633,43 +1663,86 @@ const FlowerCore = (() => {
   function say(text, ms) { msgEl.textContent = text; msgEl.classList.add('on'); clearTimeout(sayTimer); sayTimer = setTimeout(() => msgEl.classList.remove('on'), ms); }
 
   // ---------- audio: soft pad + bell-like seed notes; no percussion, no grid ----------
+  // ---------- audio: the sound MVP ----------
+  // Pad + bass drone voice-lead through the zone's mode; clean arpeggio plucks and your remembered motif drift in at
+  // unhurried, irregular times; each form has its own voice; underwater everything is muffled; rest and it swells.
   const audio = (() => {
-    const M = CFG.music; let ac = null, master = null, send = null, padVoices = [], padNotes = null, chordIdx = 0, prevNote = null, muted = false;
-    let chord = C.romanChord(M.progression[0], M.keyPc, M.mode);
-    const r = Math.random;
+    const M = CFG.music, SD = CFG.sound, G = SD.gains, r = Math.random;
+    let ac = null, master = null, send = null, verb = null, lp = null, padBus = null, bassOsc = null, breath = null, breathGain = null;
+    let padVoices = [], padNotes = null, prog = C.progressionFor('major'), progMode = 'major', chordIdx = 0, prevNote = null, prevArp = null, muted = false;
+    let chord = C.romanChord(prog[0], M.keyPc, progMode), wantMode = 'major', arpAt = 0, motifAt = 0, chordAt = 0, motif = [], still = 0, form = 'bug';
+    function impulse(secs) {   // a soft, dark room made from decaying noise
+      const n = Math.round(ac.sampleRate * secs), buf = ac.createBuffer(2, n, ac.sampleRate);
+      for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); let lpv = 0; for (let i = 0; i < n; i++) { lpv += ((Math.random() * 2 - 1) - lpv) * 0.35; d[i] = lpv * Math.pow(1 - i / n, 2.4); } }
+      return buf;
+    }
     function start() {
       const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return false;
       ac = new AC(); master = ac.createGain(); master.gain.value = 0.9;
-      const comp = ac.createDynamicsCompressor(); master.connect(comp); comp.connect(ac.destination);
-      const delay = ac.createDelay(2), fb = ac.createGain(), lp = ac.createBiquadFilter();
-      delay.delayTime.value = M.delay; fb.gain.value = M.feedback; lp.type = 'lowpass'; lp.frequency.value = 2400;
-      delay.connect(lp); lp.connect(fb); fb.connect(delay); lp.connect(master); send = delay;
-      const padBus = ac.createGain(); padBus.gain.value = 0; padBus.gain.setTargetAtTime(M.padGain, ac.currentTime, 3);
-      const pf = ac.createBiquadFilter(); pf.type = 'lowpass'; pf.frequency.value = 850; pf.connect(padBus); padBus.connect(master); padBus.connect(delay);
-      const lfo = ac.createOscillator(), lg = ac.createGain(); lfo.frequency.value = 0.06; lg.gain.value = M.padGain * 0.35; lfo.connect(lg); lg.connect(padBus.gain); lfo.start();
+      lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 18000; lp.Q.value = 0.3;
+      const comp = ac.createDynamicsCompressor(); master.connect(lp); lp.connect(comp); comp.connect(ac.destination);
+      verb = ac.createConvolver(); verb.buffer = impulse(SD.reverbSecs); const vg = ac.createGain(); vg.gain.value = G.reverb; verb.connect(vg); vg.connect(master);
+      const delay = ac.createDelay(2), fb = ac.createGain(), dl = ac.createBiquadFilter();
+      delay.delayTime.value = M.delay; fb.gain.value = M.feedback; dl.type = 'lowpass'; dl.frequency.value = 2400;
+      delay.connect(dl); dl.connect(fb); fb.connect(delay); dl.connect(master); send = delay;
+      padBus = ac.createGain(); padBus.gain.value = 0; padBus.gain.setTargetAtTime(G.pad, ac.currentTime, 3);
+      const pf = ac.createBiquadFilter(); pf.type = 'lowpass'; pf.frequency.value = 850; pf.connect(padBus); padBus.connect(master); padBus.connect(verb);
+      const lfo = ac.createOscillator(), lg = ac.createGain(); lfo.frequency.value = 0.06; lg.gain.value = G.pad * 0.35; lfo.connect(lg); lg.connect(padBus.gain); lfo.start();
       padNotes = C.voicePad(null, chord, M.padRange, M.padVoices);
       padVoices = padNotes.map(n => [-6, 6].map(cents => { const o = ac.createOscillator(); o.type = 'triangle'; o.frequency.value = C.midiHz(n); o.detune.value = cents; const g = ac.createGain(); g.gain.value = 0.5; o.connect(g); g.connect(pf); o.start(); return o; }));
-      next(); return true;
+      // bass drone: a soft sine on the chord root
+      bassOsc = ac.createOscillator(); bassOsc.type = 'sine'; bassOsc.frequency.value = C.midiHz(C.nearestPitch(chord.root, SD.bassRange, 43));
+      const bg = ac.createGain(); bg.gain.value = 0; bg.gain.setTargetAtTime(G.bass, ac.currentTime, 4); bassOsc.connect(bg); bg.connect(master); bassOsc.start();
+      // the dragonfly's breath: filtered noise, swelling with speed
+      const nb = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate), nd = nb.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+      breath = ac.createBufferSource(); breath.buffer = nb; breath.loop = true; const bf = ac.createBiquadFilter(); bf.type = 'bandpass'; bf.frequency.value = 900; bf.Q.value = 0.7;
+      breathGain = ac.createGain(); breathGain.gain.value = 0; breath.connect(bf); bf.connect(breathGain); breathGain.connect(master); breathGain.connect(verb); breath.start();
+      chordAt = ac.currentTime + 8; arpAt = ac.currentTime + 3; motifAt = ac.currentTime + C.gapIn(SD.motifEvery, r);
+      return true;
     }
-    function next() {
-      setTimeout(() => {
-        chordIdx = (chordIdx + 1) % M.progression.length; chord = C.romanChord(M.progression[chordIdx], M.keyPc, M.mode);
-        padNotes = C.voicePad(padNotes, chord, M.padRange, M.padVoices);
-        padNotes.forEach((n, i) => padVoices[i].forEach(o => o.frequency.setTargetAtTime(C.midiHz(n), ac.currentTime, 2.5)));
-        next();
-      }, (M.chordSecsMin + r() * (M.chordSecsMax - M.chordSecsMin)) * 1000);
+    function nextChord() {
+      if (wantMode !== progMode) { progMode = wantMode; prog = C.progressionFor(progMode); chordIdx = -1; }   // a new place: its own mode, from its first chord
+      chordIdx = (chordIdx + 1) % prog.length; chord = C.romanChord(prog[chordIdx], M.keyPc, progMode);
+      padNotes = C.voicePad(padNotes, chord, M.padRange, M.padVoices);
+      padNotes.forEach((n, i) => padVoices[i].forEach(o => o.frequency.setTargetAtTime(C.midiHz(n), ac.currentTime, 2.5)));
+      bassOsc.frequency.setTargetAtTime(C.midiHz(C.nearestPitch(chord.root, SD.bassRange, 43)), ac.currentTime, 3);
     }
-    function bell(note, gain, decay) {
-      if (!ac) return; const f0 = C.midiHz(note), now = ac.currentTime, env = ac.createGain();
-      env.gain.setValueAtTime(0.0001, now); env.gain.exponentialRampToValueAtTime(gain, now + 0.04); env.gain.exponentialRampToValueAtTime(0.0001, now + decay);
-      env.connect(master); env.connect(send);
-      [[1, 1], [2, 0.18], [3.01, 0.06]].forEach(([m, g]) => { const o = ac.createOscillator(), og = ac.createGain(); o.frequency.value = f0 * m; og.gain.value = g; o.connect(og); og.connect(env); o.start(now); o.stop(now + decay + 0.1); });
+    function voice(note, gain, decay, kind, at = 0) {
+      if (!ac) return; const t0 = ac.currentTime + at, f0 = C.midiHz(note), env = ac.createGain();
+      const attack = kind === 'pluck' ? 0.006 : 0.04;
+      env.gain.setValueAtTime(0.0001, t0); env.gain.exponentialRampToValueAtTime(gain, t0 + attack); env.gain.exponentialRampToValueAtTime(0.0001, t0 + decay);
+      const tone = ac.createBiquadFilter(); tone.type = 'lowpass'; tone.frequency.value = kind === 'pluck' ? 2600 : 6000; tone.connect(env);
+      env.connect(master); env.connect(verb); if (kind !== 'pluck') env.connect(send);
+      const partials = kind === 'pluck' ? [[1, 1, 'triangle'], [2, 0.22, 'sine'], [3, 0.08, 'sine']] : kind === 'glass' ? [[1, 1, 'sine'], [2.76, 0.12, 'sine'], [5.4, 0.04, 'sine']] : [[1, 1, 'sine'], [2, 0.18, 'sine'], [3.01, 0.06, 'sine']];
+      for (const [m, g, type] of partials) { const o = ac.createOscillator(), og = ac.createGain(); o.type = type; o.frequency.value = f0 * m; og.gain.value = g; o.connect(og); og.connect(tone); o.start(t0); o.stop(t0 + decay + 0.1); }
     }
-    function seed(h) { prevNote = C.seedNote(chord, prevNote, h, r, M.leadRange); bell(prevNote, M.noteGain, M.noteDecay); }
-    function pulse() { bell(C.nearestPitch(chord.root, [M.leadRange[0] - 12, M.leadRange[0] + 6], M.leadRange[0] - 6), M.pulseGain, 4.5); }
-    function chime() { bell(C.nearestPitch(chord.pcs[0], [M.leadRange[1] - 10, M.leadRange[1]], M.leadRange[1] - 4), M.pulseGain * 0.8, 3.5); }   // a quiet high note as a blossom fills
+    const formVoice = () => form === 'tadpole' ? 'glass' : 'pluck';
+    // called every frame with what the world is doing; schedules nothing on a grid
+    function tick(dt, w) {
+      if (!ac) return; const now = ac.currentTime;
+      wantMode = C.modeForZone(w.zone); form = w.form;
+      if (now >= chordAt) { nextChord(); chordAt = now + M.chordSecsMin + r() * (M.chordSecsMax - M.chordSecsMin) * (wantMode !== progMode ? 0.4 : 1); }
+      still = w.moving ? 0 : still + dt;
+      const resting = still > SD.restAfter;
+      padBus.gain.setTargetAtTime(G.pad * (resting ? 1.7 : 1) * (form === 'dragonfly' ? 1.2 : 1), now, 2.5);
+      lp.frequency.setTargetAtTime(w.under ? SD.underwaterHz : 18000, now, 0.25);
+      breathGain.gain.setTargetAtTime(form === 'dragonfly' ? G.breath * Math.min(1, 0.25 + w.speed / 4) : 0, now, 0.6);
+      if (now >= arpAt) {   // more notes where the world is painted, fewer when you rest, higher when you fly
+        const life = 0.35 + 0.65 * w.paint, rg = form === 'dragonfly' ? [SD.arpRange[0] + 7, SD.arpRange[1] + 7] : form === 'tadpole' ? [SD.arpRange[0] - 5, SD.arpRange[1] - 5] : SD.arpRange;
+        if (r() < life) { prevArp = C.nextArpNote(chord, prevArp, rg, r); voice(prevArp, G.arp * (0.6 + 0.4 * life), form === 'tadpole' ? 3.5 : 2.2, formVoice()); }
+        arpAt = now + C.gapIn(resting ? SD.arpGapStill : SD.arpGap, r);
+      }
+      if (now >= motifAt && motif.length >= 3) {   // your melody, remembered: replayed softly, rubato, fitted to the chord
+        let at = 0; C.motifToChord(motif, chord, M.leadRange).forEach(n => { voice(n, G.motif, 3, 'bell', at); at += 0.45 + r() * 0.5; });
+        motifAt = now + C.gapIn(SD.motifEvery, r);
+      }
+    }
+    function seed(h) { prevNote = C.seedNote(chord, prevNote, h, r, M.leadRange); voice(prevNote, M.noteGain, M.noteDecay, form === 'tadpole' ? 'glass' : 'bell'); motif.push(prevNote); if (motif.length > SD.motifLen) motif.shift(); }
+    function pulse() { voice(C.nearestPitch(chord.root, [M.leadRange[0] - 12, M.leadRange[0] + 6], M.leadRange[0] - 6), M.pulseGain, 4.5, 'bell'); }
+    function chime() { voice(C.nearestPitch(chord.pcs[0], [M.leadRange[1] - 10, M.leadRange[1]], M.leadRange[1] - 4), M.pulseGain * 0.8, 3.5, 'bell'); }   // a quiet high note as a blossom fills
     function toggle() { if (!ac) return muted; muted = !muted; master.gain.setTargetAtTime(muted ? 0 : 0.9, ac.currentTime, 0.3); return muted; }
-    return { start, seed, pulse, chime, toggle };
+    const info = () => ({ mode: progMode, chord: chord.numeral, motif: motif.slice(), running: !!ac });
+    return { start, tick, seed, pulse, chime, toggle, info };
   })();
 
   beginEl.addEventListener('click', () => {
@@ -1678,7 +1751,7 @@ const FlowerCore = (() => {
     say('wander. some seeds rest high in the flowers.', 4500);
   });
 
-  window.__flower = { setPollen, pollen, camField, bendField, koiList, moths, becomeDragonfly, earnedFly, setWaterForm, shared, collected, updateSpots, earned, toggleMap, paint, brush, updateChunks, state, player, chunks, ripples, pulse, toggleView, nextLook, nextColors, collected, renderer }; // for tests and tinkering
+  window.__flower = { camera, audio, setPollen, pollen, camField, bendField, koiList, moths, becomeDragonfly, earnedFly, setWaterForm, shared, collected, updateSpots, earned, toggleMap, paint, brush, updateChunks, state, player, chunks, ripples, pulse, toggleView, nextLook, nextColors, collected, renderer }; // for tests and tinkering
   const resumed = load();
   if (!resumed) (function spawn() { for (let r = 0; r < 200; r += 0.5) for (let a = 0; a < 6.28; a += 0.3) { const x = 2 + Math.cos(a) * r, z = 2 + Math.sin(a) * r; if (C.zoneAt(x, z) === 'meadow' && C.pondValue(x, z) < W.pondThreshold - 0.4) { player.x = x; player.z = z; return; } } })();
   if (!resumed) { brush(player.x, player.z, PT.startRadius, 1, 1); for (const k of washing) { shown.set(k, paint.get(k)); } washing.clear(); }
