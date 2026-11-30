@@ -76,7 +76,8 @@ const FlowerCore = (() => {
     breeze: { amp: 0.05, k: 0.35, speed: 0.9, gustAmp: 0.13, gustSpeed: 2.2, gustPeriod: 40, gustWidth: 5 },
     ripple: { speed: 2.4, life: 4.5, band: 0.9, push: 0.35, lift: 0.1, bigSlots: 4, smallSlots: 8 },
     player: { speed: 0.95, turn: 1.9, lookTurn: 0.0055, lookPitch: 0.004, eye: 0.1, waterRippleEvery: 0.5, collectRadius: 0.32, collectHeight: 0.3, pulseAmp: 0.7,
-              climbSpeed: 0.6, climbReach: 0.3, fallSpeed: 0.42, leap: 0.7 },
+              climbSpeed: 0.6, climbReach: 0.3, fallSpeed: 0.42, leap: 0.7,
+              climbCenter: 0.7, body: 0.07, steer: 3.2, steerLook: 0.6, push: 0.34 },
     camera: { fov: 66, near: 0.03, far: 220, fogNear: 9, fogFar: 32, third: { dist: 1.05, height: 0.42, look: 0.12 }, high: { radius: 18, minAngle: 8, maxAngle: 76, dist: 2, reach: 12, lookRise: 3, tilt: 0.2, fogNear: 20, fogFar: 48, fogNearFar: 45, fogFarFar: 125, farAt: 0.3, farRings: 3, buildsPerFrame: 2 }, nearFade: { third: 0.5, first: 0.12, high: 7 }, pitchMin: -0.55, pitchMax: 0.6 },
     seeds: { minY: 0.06, maxY: 0.3, size: 0.18, glow: 0.6, onHeads: 0.35 },
     // Looks to compare (switch with ?style=): size scales plants, density multiplies how many, wild = hand-drawn irregularity.
@@ -343,9 +344,27 @@ const FlowerCore = (() => {
     for (const p of plants) {
       if (p.kind !== 'flower' && p.kind !== 'bud') continue;
       const dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz);
-      if (d < bd && (d < 0.05 || (dx * fx + dz * fz) / d > 0.2)) { bd = d; best = p; }
+      const lateral = Math.abs(dx * -fz + dz * fx), ahead = dx * fx + dz * fz;
+      if (d < bd && (d < 0.05 || (ahead > 0 && lateral < obstacleRadius(p) * CONFIG.player.climbCenter))) { bd = d; best = p; }   // walking dead at it: climb
     }
     return best;
+  }
+  // Nothing passes through. Stems and plume bases are solid: walk straight at one and you climb it (findStem);
+  // approach at an angle and you are steered gently around it, without changing your input; touch and you slide.
+  // (Soft things, like leaves and grass, are pushed aside in the plant shader instead.)
+  function obstacleRadius(p) { return p.kind === 'flower' || p.kind === 'bud' ? p.stemW + 0.09 : p.kind === 'plume' ? 0.1 + p.w * 0.12 : 0; }
+  function avoid(bug, plants, dt, fwd) {
+    const PL = CONFIG.player, fx = Math.sin(bug.h), fz = Math.cos(bug.h); let turn = 0;
+    for (const p of plants) {
+      const r = obstacleRadius(p); if (!r) continue;
+      const ox = p.x - bug.x, oz = p.z - bug.z, d = Math.hypot(ox, oz);
+      if (d > r + PL.steerLook) continue;
+      if (d < r) { const k = r / (d || 1e-4); bug.x = p.x - ox * k; bug.z = p.z - oz * k; continue; }   // slide along the surface
+      const ahead = ox * fx + oz * fz, right = ox * -fz + oz * fx;   // right: along the bug's right (-cos h, 0, sin h)
+      // on a collision course but not dead-center: steer to the open side (h += turns left, h -= turns right)
+      if (fwd > 0.1 && ahead > 0 && Math.abs(right) < r + PL.body && Math.abs(right) >= r * PL.climbCenter) turn += (right > 0 ? 1 : -1) * (1 - (d - r) / PL.steerLook);
+    }
+    bug.h += clamp(turn, -1, 1) * PL.steer * dt;
   }
   const newBug = (x, z, h) => ({ mode: 'ground', x, y: 0, z, h, plant: null, u: 0, a: 0, e: 0, hl: 0, vx: 0, vz: 0 });
   // Advance the bug one step. Returns an event name when its mode changes (climb, top, leap, land, down, descend).
@@ -356,6 +375,7 @@ const FlowerCore = (() => {
       const sp = fwd * PL.speed * (fwd < 0 ? 0.5 : 1);
       bug.x += Math.sin(bug.h) * sp * dt; bug.z += Math.cos(bug.h) * sp * dt; bug.y = 0;
       if (fwd > 0.3) { const p = findStem(plants, bug.x, bug.z, bug.h, PL.climbReach); if (p) { bug.mode = 'stem'; bug.plant = p; bug.u = 0.02; ev = 'climb'; } }
+      if (bug.mode === 'ground') avoid(bug, plants, dt, fwd);
     } else if (bug.mode === 'stem') {
       const p = bug.plant;
       bug.h -= turn * PL.turn * dt;                                     // walk around the stem
@@ -482,7 +502,7 @@ const FlowerCore = (() => {
   const midiHz = m => 440 * Math.pow(2, (m - 69) / 12);
 
   setPalette('coral');
-  return { CONFIG, setStyle, setPalette, pondDepth, orbitDir, stepTadpole, findNear, tadpoleBody, tailSpine, cellKey, paintBrush, paintAt, packPaint, unpackPaint, mod, clamp, rng, hash, pondValue, fieldValue, isWater, zoneAt, breeze, rippleField, addRipple, generateChunk, chunkGeometry, overheadCamera, stemPoint, headFrame, headPoint, findStem, newBug, stepBug, bugPose, bugSway, bugGeometry, legGeometry, seedReached,
+  return { CONFIG, setStyle, setPalette, obstacleRadius, avoid, pondDepth, orbitDir, stepTadpole, findNear, tadpoleBody, tailSpine, cellKey, paintBrush, paintAt, packPaint, unpackPaint, mod, clamp, rng, hash, pondValue, fieldValue, isWater, zoneAt, breeze, rippleField, addRipple, generateChunk, chunkGeometry, overheadCamera, stemPoint, headFrame, headPoint, findStem, newBug, stepBug, bugPose, bugSway, bugGeometry, legGeometry, seedReached,
            MODES, scalePcs, romanChord, rankInterval, nearestPitch, seedNote, voicePad, midiHz };
 })();
 </script>
@@ -623,7 +643,7 @@ const FlowerCore = (() => {
   const shared = {
     uTime: { value: 0 }, uRip: { value: ripUniform() },
     uFogNear: { value: CFG.camera.fogNear }, uFogFar: { value: CFG.camera.fogFar }, uFog: { value: v3(P.sky) },
-    uPaint: { value: null }, uPaintO: { value: new T.Vector3(0, 0, 1) },
+    uPaint: { value: null }, uPaintO: { value: new T.Vector3(0, 0, 1) }, uPush: { value: new T.Vector4(0, -99, 0, 0) },
     uSkPaper: { value: v3(CFG.paint.sketch.paper) }, uSkInk: { value: v3(CFG.paint.sketch.ink) }, uSkWater: { value: v3(CFG.paint.sketch.water) },
   };
   const FIELD_GLSL = `
@@ -651,7 +671,7 @@ const FlowerCore = (() => {
     uniforms: { ...shared, uNearFade: { value: CFG.camera.nearFade.third }, uMap: { value: atlas }, uInk: { value: v3(P.ink) }, uInkFaded: { value: v3(P.inkFaded) }, uPaper: { value: v3(P.paper) }, uPaperFaded: { value: v3(P.paperFaded) } },
     vertexShader: `${FIELD_GLSL}
       attribute vec2 aMotion; attribute float aBloom;
-      uniform float uFogNear, uFogFar; uniform sampler2D uPaint; uniform vec3 uPaintO;
+      uniform float uFogNear, uFogFar; uniform sampler2D uPaint; uniform vec3 uPaintO; uniform vec4 uPush;
       varying vec2 vUv; varying float vBloom; varying float vFog; varying float vCam; varying float vPaint;
       void main() {
         vec4 w = modelMatrix * vec4(position, 1.0);
@@ -659,6 +679,10 @@ const FlowerCore = (() => {
         vPaint = texture2D(uPaint, (w.xz - uPaintO.xy) / uPaintO.z).r;
         vec3 r = ripples(w.xz);
         w.xz += breeze(w.xz, uTime) * s + r.xy * s;
+        // you brush soft plants aside: leaves and blades near your body bend away (bases stay rooted)
+        vec2 pe = w.xz - uPush.xz; float pd = length(pe) + 1e-4;
+        float pf = exp(-pd * pd / (uPush.w * uPush.w * 0.55)) * (1.0 - smoothstep(uPush.w * 0.6, uPush.w * 2.2, abs(w.y - uPush.y))) * clamp(s * 2.5, 0.0, 1.0);
+        w.xz += pe / pd * pf * uPush.w * 0.75;
         w.y += r.z * (fl + s * 0.4) + fl * 0.012 * sin(uTime * 0.9 + w.x * 1.7 + w.z);
         vec4 mv = viewMatrix * w; gl_Position = projectionMatrix * mv;
         vUv = uv; vBloom = aBloom; vFog = smoothstep(uFogNear, uFogFar, -mv.z); vCam = -mv.z;
@@ -886,7 +910,11 @@ const FlowerCore = (() => {
     }
   }
   const allPlants = () => [...chunks.values()].flatMap(c => c.plants);
-  function nearPlants() { const k = Math.floor(player.x / W.chunk) + ',' + Math.floor(player.z / W.chunk), ch = chunks.get(k); return ch ? ch.plants : []; }
+  function nearPlants() {
+    const cx = Math.floor(player.x / W.chunk), cz = Math.floor(player.z / W.chunk), out = [];
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const ch = chunks.get((cx + i) + ',' + (cz + j)); if (ch && ch.lod === 0) for (const p of ch.plants) if (Math.abs(p.x - player.x) < 4 && Math.abs(p.z - player.z) < 4) out.push(p); }
+    return out;
+  }
 
   // ---------- paint: the world starts as a sketch; color washes in where you wake it ----------
   // `paint` holds target values (what is saved); `shown` eases toward it so color visibly washes in. A 256x256 texture
@@ -964,6 +992,47 @@ const FlowerCore = (() => {
       Object.assign(player, C.newBug(out[0], out[1], Math.atan2(out[0] - near.x, out[1] - near.z)), { form: 'bug' });
       state.formCool = 2; state.leftSpot = false; ripple(true, near.x, near.z, 0.6); say('back onto land', 3000); state.dirty = true;
     }
+  }
+
+  // ---------- visible breeze: ink ribbons drawn by the wind, faster and more of them in gusts ----------
+  const WN = 18, WL = 28, windPos = new Float32Array(WN * WL * 2 * 3), windA = new Float32Array(WN * WL * 2), windIdx = [];
+  for (let r = 0; r < WN; r++) for (let i = 0; i < WL - 1; i++) { const a = (r * WL + i) * 2; windIdx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  const windGeo = new T.BufferGeometry(); windGeo.setAttribute('position', new T.BufferAttribute(windPos, 3)); windGeo.setAttribute('aA', new T.BufferAttribute(windA, 1)); windGeo.setIndex(windIdx);
+  const windMat = new T.ShaderMaterial({ transparent: true, depthWrite: false, side: T.DoubleSide, uniforms: { uCol: { value: new T.Vector3() }, uFog: shared.uFog, uFogNear: shared.uFogNear, uFogFar: shared.uFogFar },
+    vertexShader: 'attribute float aA; varying float vA; varying float vFog; uniform float uFogNear, uFogFar; void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vA = aA; vFog = smoothstep(uFogNear, uFogFar, -mv.z); gl_Position = projectionMatrix * mv; }',
+    fragmentShader: 'uniform vec3 uCol, uFog; varying float vA; varying float vFog; void main() { gl_FragColor = vec4(mix(uCol, uFog, vFog * 0.5), min(1.0, vA * 1.3)); }' });
+  const windMesh = new T.Mesh(windGeo, windMat); windMesh.frustumCulled = false; scene.add(windMesh);
+  const gusts = [], wcol = new T.Color(), wcolB = new T.Color(), tv = new T.Vector3();
+  function spawnGust(g, fresh) {
+    // mostly ahead of you, where the camera looks, and a little upwind so they blow into view
+    const fx = Math.sin(player.h), fz = Math.cos(player.h), ahead = 1.5 + Math.random() * 9, side = (Math.random() - 0.5) * 10;
+    g.x = player.x + fx * ahead - fz * side - 2.4; g.z = player.z + fz * ahead + fx * side - 1.8; g.y = 0.15 + Math.random() * (player.form === 'dragonfly' ? 6 : 1.6);
+    g.age = fresh ? Math.random() * 6 : 0; g.life = 5 + Math.random() * 5; g.seed = Math.random() * 6.28; g.trail = [[g.x, g.y, g.z]];
+  }
+  for (let i = 0; i < WN; i++) { gusts.push({}); spawnGust(gusts[i], true); }
+  function stepWind(dt) {
+    const B = CFG.breeze, under = camera.position.y < 0;
+    windMesh.visible = !under; if (under) return;
+    wcol.set(PT.sketch.paper).lerp(wcolB.set(P.paper), skyMix);   // air reads as paper-white strokes
+    windMat.uniforms.uCol.value.set(wcol.r, wcol.g, wcol.b);
+    gusts.forEach((g, r) => {
+      g.age += dt; if (g.age > g.life || Math.hypot(g.x - player.x, g.z - player.z) > 22) spawnGust(g, false);
+      const [bx, bz] = C.breeze(g.x, g.z, state.t), m = Math.hypot(bx, bz) / (B.amp + B.gustAmp), sp = 0.5 + 3.5 * m;
+      const side = Math.sin(g.age * 0.9 + g.seed) * 0.35;
+      g.x += (0.8 * sp - 0.6 * side) * dt; g.z += (0.6 * sp + 0.8 * side) * dt; g.y += Math.sin(g.age * 1.3 + g.seed) * 0.12 * dt;
+      const last = g.trail[0]; if (Math.hypot(g.x - last[0], g.y - last[1], g.z - last[2]) > 0.09) { g.trail.unshift([g.x, g.y, g.z]); if (g.trail.length > WL) g.trail.pop(); }
+      const fade = Math.min(1, g.age / 1.2, (g.life - g.age) / 1.5) * (0.35 + 0.65 * m);
+      for (let i = 0; i < WL; i++) {
+        const pnt = g.trail[Math.min(i, g.trail.length - 1)], nxt = g.trail[Math.min(i + 1, g.trail.length - 1)];
+        tv.set(pnt[0] - camera.position.x, pnt[1] - camera.position.y, pnt[2] - camera.position.z);
+        const tx = nxt[0] - pnt[0], ty = nxt[1] - pnt[1], tz = nxt[2] - pnt[2];
+        let sx = ty * tv.z - tz * tv.y, sy = tz * tv.x - tx * tv.z, sz = tx * tv.y - ty * tv.x; const sl = Math.hypot(sx, sy, sz) || 1, hw = (0.007 + 0.005 * Math.sqrt(tv.length())) * (1 - i / WL);   // wider with distance so it stays visible
+        sx = sx / sl * hw; sy = sy / sl * hw; sz = sz / sl * hw;
+        const o = (r * WL + i) * 6; windPos.set([pnt[0] - sx, pnt[1] - sy, pnt[2] - sz, pnt[0] + sx, pnt[1] + sy, pnt[2] + sz], o);
+        const al = i < g.trail.length ? fade * (1 - i / WL) : 0; windA[(r * WL + i) * 2] = al; windA[(r * WL + i) * 2 + 1] = al;
+      }
+    });
+    windGeo.attributes.position.needsUpdate = true; windGeo.attributes.aA.needsUpdate = true;
   }
 
   function ripple(big, x, z, amp) {
@@ -1170,6 +1239,9 @@ const FlowerCore = (() => {
     playerMesh.visible = player.form === 'bug' && state.view !== 'first'; tadMesh.visible = player.form === 'tadpole' && state.view !== 'first';
     playerMesh.scale.setScalar(state.view === 'high' ? 4 : 1); tadMesh.scale.setScalar(state.view === 'high' ? 4 : 1); // stay findable from above
     updateSpots(dt);
+    const pr = window.__flower?.noPush ? 0 : player.form === 'tadpole' ? 0.3 : (player.mode === 'ground' || player.mode === 'fall') ? CFG.player.push : 0;
+    shared.uPush.value.set(state.drawPos[0], state.drawPos[1], state.drawPos[2], pr);
+    stepWind(dt);
     if (player.moving > 0.3) { state.walkClock = (state.walkClock || 0) + dt; if (state.walkClock > 0.25) { brush(player.x, player.z, PT.walkRadius, PT.walkRate * state.walkClock, PT.walkCap); state.walkClock = 0; } }
     updateChunks(); updateSeeds(dt); recenterPaint(false); stepPaint(dt); stepSky(dt);
     state.saveClock = (state.saveClock || 0) + dt; if (state.dirty && state.saveClock > PT.saveEvery) { state.saveClock = 0; save(); }
@@ -1267,7 +1339,7 @@ const FlowerCore = (() => {
     say('wander. some seeds rest high in the flowers.', 4500);
   });
 
-  window.__flower = { collected, updateSpots, earned, toggleMap, paint, brush, updateChunks, state, player, chunks, ripples, pulse, toggleView, nextLook, nextColors, collected, renderer }; // for tests and tinkering
+  window.__flower = { shared, collected, updateSpots, earned, toggleMap, paint, brush, updateChunks, state, player, chunks, ripples, pulse, toggleView, nextLook, nextColors, collected, renderer }; // for tests and tinkering
   const resumed = load();
   if (!resumed) (function spawn() { for (let r = 0; r < 200; r += 0.5) for (let a = 0; a < 6.28; a += 0.3) { const x = 2 + Math.cos(a) * r, z = 2 + Math.sin(a) * r; if (C.zoneAt(x, z) === 'meadow' && C.pondValue(x, z) < W.pondThreshold - 0.4) { player.x = x; player.z = z; return; } } })();
   if (!resumed) { brush(player.x, player.z, PT.startRadius, 1, 1); for (const k of washing) { shown.set(k, paint.get(k)); } washing.clear(); }
