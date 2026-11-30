@@ -504,3 +504,11 @@ test('timing is unhurried and never on a grid', () => {
   assert.ok(gaps.every(g => g >= 1.1 && g <= 3.2));
   const distinct = new Set(gaps.map(g => g.toFixed(2))).size; assert.ok(distinct > 150, 'varied, not quantized');
 });
+
+test('overhead camera hinges on you: it always looks straight at you, at any tilt and heading', () => {
+  for (const tilt of [0, 0.4, 1]) for (const h of [0, 1.3, -2.7]) {
+    const c = C.overheadCamera(5, -3, h, tilt);
+    assert.deepEqual(c.look, [5, 0, -3]);
+    assert.ok(Math.abs(Math.hypot(c.pos[0] - 5, c.pos[1], c.pos[2] + 3) - C.CONFIG.camera.high.radius) < 1e-9, 'orbits at a fixed radius');
+  }
+});

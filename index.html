@@ -403,9 +403,9 @@ const FlowerCore = (() => {
   // Overhead camera: tilt 0 looks straight down like a map; tilt 1 swings down toward the horizon.
   function overheadCamera(px, pz, h, tilt) {
     const H = CONFIG.camera.high, t = clamp(tilt, 0, 1), th = (H.minAngle + (H.maxAngle - H.minAngle) * t) * Math.PI / 180;
-    const fx = Math.sin(h), fz = Math.cos(h), ahead = H.dist + H.reach * t, rise = H.lookRise * t;
-    const look = [px + fx * ahead, rise, pz + fz * ahead];
-    const pos = [look[0] - fx * H.radius * Math.sin(th), rise + H.radius * Math.cos(th), look[2] - fz * H.radius * Math.sin(th)];
+    // You are the hinge: the camera always looks straight at you and orbits around you as it turns and tilts.
+    const fx = Math.sin(h), fz = Math.cos(h), look = [px, 0, pz];
+    const pos = [px - fx * H.radius * Math.sin(th), H.radius * Math.cos(th), pz - fz * H.radius * Math.sin(th)];
     return { pos, look, fogNear: H.fogNear + (H.fogNearFar - H.fogNear) * t, fogFar: H.fogFar + (H.fogFarFar - H.fogFar) * t, rings: t > H.farAt ? H.farRings : 1 };
   }
   // Merge a chunk's plants into one buffer; ranges[i] = [firstVertex, vertexCount] for per-plant bloom updates.
