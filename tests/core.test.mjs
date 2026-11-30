@@ -383,3 +383,47 @@ test('moths follow a moving point and stay airborne', () => {
   for (let i = 0; i < 400; i++) { const tgt = [i * 0.02, 0.6, 0]; C.stepMoth(m, tgt, 0.05, i * 0.05); assert.ok(m.y >= 0.08); }
   assert.ok(Math.hypot(m.x - 8, m.z) < 2.5, `keeps up (${m.x.toFixed(2)}, ${m.z.toFixed(2)})`);
 });
+
+// ---- bending out of the way ----
+test('bend field: a stamp pushes outward and along the motion; it springs back with a gentle overshoot and settles', () => {
+  const f = C.makeBendField();
+  C.bendStamp(f, 0, 0.05, 0, 0.3, 1, 0, 1);
+  const [ex] = C.bendAt(f, 0.2, 0), [wx] = C.bendAt(f, -0.2, 0), [, nz] = C.bendAt(f, 0, 0.2);
+  assert.ok(ex > 0.2 && wx < 0 && nz > 0.1, 'outward from the centre');
+  assert.ok(ex > Math.abs(wx), 'more along the direction of motion');
+  let peak = ex, minAfter = 0, t = 0;
+  while (t < 4) { C.bendStep(f, 1 / 60); t += 1 / 60; const [d] = C.bendAt(f, 0.2, 0); minAfter = Math.min(minAfter, d); }
+  assert.ok(minAfter < 0 && -minAfter < peak * 0.35, `springs past rest a little (${minAfter.toFixed(3)})`);
+  assert.equal(C.bendAt(f, 0.2, 0)[0], 0); assert.equal(f.live, false, 'settled and idle');
+});
+
+test('bend field stays stable under constant stamping and long frames, and stays anchored to the world when it recentres', () => {
+  const f = C.makeBendField();
+  for (let i = 0; i < 3000; i++) { C.bendStamp(f, Math.sin(i * 0.01) * 2, 0, Math.cos(i * 0.013) * 2, 0.4, 1, 0, 1); C.bendStep(f, i % 50 ? 1 / 60 : 0.5); }
+  for (const a of [f.dx, f.dz, f.vx, f.vz]) for (const v of a) assert.ok(Number.isFinite(v));
+  for (const v of f.dx) assert.ok(Math.abs(v) <= 1);
+  const g = C.makeBendField(); C.bendStamp(g, 1, 0, 1, 0.3, 0, 0, 1); const before = C.bendAt(g, 1.2, 1);
+  assert.ok(C.bendRecenter(g, 6, 5)); assert.deepEqual(C.bendAt(g, 1.2, 1), before, 'same world spot, same value');
+});
+
+test('bending rotates about the pivot: no stretching, tip moves along the push, and only parts at the pusher height bend', () => {
+  const pivot = [0, 0, 0], tip = [0, 1, 0], mid = [0, 0.5, 0], len = 1;
+  const t2 = C.bendPoint(tip, pivot, len, 1, [1, 0], 0.05), m2 = C.bendPoint(mid, pivot, len, 1, [1, 0], 0.05);
+  assert.ok(Math.abs(Math.hypot(...t2) - 1) < 1e-9 && Math.abs(Math.hypot(...m2) - 0.5) < 1e-9, 'distances to the pivot are kept');
+  assert.ok(t2[0] > 0.5 && t2[1] < 1, 'tip folds toward the push');
+  assert.ok(Math.atan2(t2[0], t2[1]) > Math.atan2(m2[0], m2[1]), 'curls more toward the tip');
+  assert.deepEqual(C.bendPoint(tip, [0, 2, 0], len, 1, [1, 0], 0.05), tip, "a leaf 2 m up is out of a beetle's reach");
+  assert.deepEqual(C.bendPoint(tip, pivot, len, 0, [1, 0], 0.05), tip, 'rigid parts do not bend');
+});
+
+test('plants carry their hierarchy: grass and leaves yield, giant stems barely do', () => {
+  const ch = C.generateChunk(0, 0), g = C.chunkGeometry(ch), nv = g.pos.length / 3;
+  assert.equal(g.root.length, nv * 4); assert.equal(g.pivot.length, nv * 4); assert.equal(g.stiff.length, nv * 2);
+  ch.plants.forEach((p, i) => {
+    const [v0, n] = g.ranges[i]; const parts = new Set(); for (let v = v0; v < v0 + n; v++) parts.add(g.stiff[v * 2 + 1]);
+    if (p.kind === 'tuft') assert.ok(parts.has(1), 'grass blades are soft');
+    if (p.kind === 'flower') { assert.ok(g.stiff[v0 * 2] <= 0.1, 'giant stem barely yields'); if (p.leaves.length) assert.ok(parts.has(1), 'its leaves fold'); }
+    if (p.kind === 'lily') assert.ok([...parts].every(s => s === 0), 'lily pads stay put');
+  });
+  for (const v of g.pivot) assert.ok(Number.isFinite(v));
+});
