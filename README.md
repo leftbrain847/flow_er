@@ -1,11 +1,12 @@
 # flow(er)
 
-A zen wanderer for phones. You are a small flower drifting through an open world of giant flowers, tall-grass fields and ponds, all drawn in the style of a hand-painted plate: cobalt stroke bundles on a coral glaze. One breeze-and-ripple field flows through every stroke, so the water, the ground and every plant move together. Floating seeds sing a note that fits the music and wake the flowers around them. There's no timer, score or fail state.
+A zen wanderer for phones. You are a small beetle wandering an open world of giant flowers, tall-grass fields and ponds, all drawn in the style of a hand-painted plate: cobalt stroke bundles on a coral glaze. One breeze-and-ripple field flows through every stroke, so the water, the ground and every plant move together. Floating seeds sing a note that fits the music and wake the flowers around them. There's no timer, score or fail state.
 
 - **Views:** behind, first person (a plate-sized flower head fills the screen) and overhead. In overhead, drag up to swing from a straight-down map to the horizon; distant chunks load as cheap silhouettes. Plants near the camera dissolve so they never block the view.
 - **Looks:** overgrown (default), towering, lush: switch with the look button or `?style=`.
 - **Colors:** coral (the plate), porcelain, celadon, saffron, blush, plum and nocturne: switch with the colors button or `?colors=`.
-- **Controls (touch):** left thumb wanders, right thumb turns and looks, and a quick tap on the right sends a ripple. The ◐ button switches views. Desktop testing: WASD/arrows, space = ripple, V = view.
+- **The bug:** walk into a stem to climb it, walk around on flower heads (some hold seeds), and step off the edge to drift back down. Design and roadmap: `docs/DESIGN.md`.
+- **Controls (touch):** left thumb wanders and climbs, right thumb turns and looks, and a quick tap on the right sends a ripple. The ◐ button switches views. Desktop testing: WASD/arrows, space = ripple, V = view.
 - **World:** endless and deterministic, built in 24-unit chunks. It remembers which flowers you woke.
 
 ## Run

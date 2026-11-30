@@ -28,7 +28,7 @@
 </style>
 </head>
 <body>
-<button id="begin">flow(er)<small>Left thumb: wander. Right thumb: turn and look; tap to send a ripple. Touch the floating seeds: each one sings and wakes the flowers around it.</small></button>
+<button id="begin">flow(er)<small>You are a small beetle. Left thumb: wander; walk into a stem to climb it. Right thumb: turn and look; tap to send a ripple. Touch the floating seeds: each one sings and wakes the flowers around it.</small></button>
 <button id="view" class="pill" hidden>view: behind</button>
 <button id="look" class="pill" hidden>look: overgrown</button>
 <button id="colors" class="pill" hidden>colors: coral</button>
@@ -68,16 +68,17 @@ const FlowerCore = (() => {
              startBloom: 0.42, bloomRadius: 7, bloomPerSeed: 0.55, bloomRate: 0.5, seedsPerChunk: [3, 5] },
     breeze: { amp: 0.05, k: 0.35, speed: 0.9, gustAmp: 0.13, gustSpeed: 2.2, gustPeriod: 40, gustWidth: 5 },
     ripple: { speed: 2.4, life: 4.5, band: 0.9, push: 0.35, lift: 0.1, bigSlots: 4, smallSlots: 8 },
-    player: { speed: 1.25, turn: 1.8, lookTurn: 0.0055, lookPitch: 0.004, eye: 0.3, waterRippleEvery: 0.5, collectRadius: 0.42, pulseAmp: 0.7 },
-    camera: { fov: 66, near: 0.03, far: 220, fogNear: 9, fogFar: 32, third: { dist: 1.55, height: 0.7, look: 0.28 }, high: { radius: 18, minAngle: 8, maxAngle: 76, dist: 2, reach: 12, lookRise: 3, tilt: 0.2, fogNear: 20, fogFar: 48, fogNearFar: 45, fogFarFar: 125, farAt: 0.3, farRings: 3, buildsPerFrame: 2 }, nearFade: { third: 0.5, first: 0.12, high: 7 }, pitchMin: -0.55, pitchMax: 0.6 },
-    seeds: { minY: 0.12, maxY: 0.55, size: 0.2, glow: 0.7 },
+    player: { speed: 0.95, turn: 1.9, lookTurn: 0.0055, lookPitch: 0.004, eye: 0.1, waterRippleEvery: 0.5, collectRadius: 0.32, collectHeight: 0.3, pulseAmp: 0.7,
+              climbSpeed: 0.6, climbReach: 0.3, fallSpeed: 0.42, leap: 0.7 },
+    camera: { fov: 66, near: 0.03, far: 220, fogNear: 9, fogFar: 32, third: { dist: 1.05, height: 0.42, look: 0.12 }, high: { radius: 18, minAngle: 8, maxAngle: 76, dist: 2, reach: 12, lookRise: 3, tilt: 0.2, fogNear: 20, fogFar: 48, fogNearFar: 45, fogFarFar: 125, farAt: 0.3, farRings: 3, buildsPerFrame: 2 }, nearFade: { third: 0.5, first: 0.12, high: 7 }, pitchMin: -0.55, pitchMax: 0.6 },
+    seeds: { minY: 0.06, maxY: 0.3, size: 0.18, glow: 0.6, onHeads: 0.35 },
     // Looks to compare (switch with ?style=): size scales plants, density multiplies how many, wild = hand-drawn irregularity.
     styles: { lush: { size: 1.5, density: 2.2, wild: 0.6 }, overgrown: { size: 2.0, density: 3.4, wild: 0.85 }, towering: { size: 3.0, density: 1.9, wild: 1.0 } },
     style: 'overgrown',
     colors: 'coral',
     // Texture atlas regions in pixels on a 2048 canvas: [x, y, w, h].
     atlas: { size: 2048, bloom: [0, 0, 512, 512], pinwheel: [512, 0, 512, 512], lily: [1024, 0, 512, 512], plume: [1536, 0, 512, 512],
-             leaf: [0, 512, 1024, 384], frond: [1024, 512, 1024, 384], grass: [0, 896, 384, 1152], stem: [384, 896, 128, 1152] },
+             leaf: [0, 512, 1024, 384], frond: [1024, 512, 1024, 384], grass: [0, 896, 384, 1152], stem: [384, 896, 128, 1152], shell: [512, 896, 512, 512] },
     // Music: key/mode + chord-tone melody, ported in miniature from the jam band (leftbrain847/sound).
     // Notes sound the instant a seed is touched: no beat grid, no percussion. Timbres are placeholders.
     music: { keyPc: 2, mode: 'major', progression: ['I', 'vi', 'IV', 'ii', 'I', 'iii', 'IV', 'V'], chordSecsMin: 16, chordSecsMax: 30,
@@ -164,6 +165,8 @@ const FlowerCore = (() => {
     }
     const ns = range(r, W.seedsPerChunk);
     for (let i = 0; i < ns; i++) seeds.push({ id: `${cx},${cz}:s${i}`, x: cx * C + r() * C, z: cz * C + r() * C, y: CONFIG.seeds.minY + r() * (CONFIG.seeds.maxY - CONFIG.seeds.minY), ph: r() * 6.28 });
+    // seeds resting in upturned flower heads: reachable by climbing (or, later, by flying)
+    plants.forEach((p, i) => { if (p.kind === 'flower' && p.el > 0.6 && r() < CONFIG.seeds.onHeads) { const f = headFrame(p), q = add(f.c, scale(f.n, 0.12)); seeds.push({ id: `${cx},${cz}:h${i}`, x: q[0], y: q[1], z: q[2], ph: r() * 6.28, onHead: true }); } });
     return { cx, cz, plants, seeds };
   }
 
@@ -233,7 +236,7 @@ const FlowerCore = (() => {
     const A = CONFIG.atlas;
     if (p.kind === 'flower' || p.kind === 'bud') {
       const N = 10, spine = [];
-      for (let i = 0; i <= N; i++) { const u = i / N; spine.push([p.x + p.lx * u * u + Math.sin(u * 3 + p.ph) * p.wig * u, p.h * u, p.z + p.lz * u * u + Math.cos(u * 2.5 + p.ph) * p.wig * u]); }
+      for (let i = 0; i <= N; i++) spine.push(stemPoint(p, i / N));
       const sw = u => Math.pow(u, 1.4);
       for (const a of [p.rot, p.rot + Math.PI / 2]) strip(b, spine, [Math.cos(a), 0, Math.sin(a)], p.stemW, A.stem, (u, sg) => [(sg + 1) / 2, 1 - u], sw, 0, bloom);
       for (const lf of p.leaves) leafStrip(b, spine[Math.round(lf.u * N)], lf, sw(lf.u), bloom);
@@ -290,22 +293,101 @@ const FlowerCore = (() => {
     for (const p of chunk.plants) { const v0 = vcount(b); (lod ? buildPlantFar : buildPlant)(b, p, bloomOf(p)); ranges.push([v0, vcount(b) - v0]); }
     return { pos: new Float32Array(b.pos), uv: new Float32Array(b.uv), motion: new Float32Array(b.motion), bloom: new Float32Array(b.bloom), idx: new Uint32Array(b.idx), ranges };
   }
-  function playerGeometry() {
+  // ---- the bug: a small beetle that walks, climbs stems, walks on flower heads and drifts back down ----
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  function stemPoint(p, u) { return [p.x + p.lx * u * u + Math.sin(u * 3 + p.ph) * p.wig * u, p.h * u, p.z + p.lz * u * u + Math.cos(u * 2.5 + p.ph) * p.wig * u]; }
+  function headFrame(p) {
+    const n = norm([Math.cos(p.az) * Math.cos(p.el), Math.sin(p.el), Math.sin(p.az) * Math.cos(p.el)]), [ua, va] = facingBasis(n);
+    return { c: add(stemPoint(p, 1), scale(n, 0.02)), n, ua, va, R: p.headR, sq: p.sq || 1, cup: p.cup || 0 };
+  }
+  // a, e in the head's disc coordinates (-1..1), matching how head() builds the cupped disc
+  function headPoint(f, a, e) { const d2 = a * a + e * e; return add(add(f.c, add(scale(f.ua, a * f.R * f.sq), scale(f.va, e * f.R / f.sq))), scale(f.n, f.cup * f.R * d2 + 0.015)); }
+  function findStem(plants, x, z, h, reach) {
+    const fx = Math.sin(h), fz = Math.cos(h); let best = null, bd = reach;
+    for (const p of plants) {
+      if (p.kind !== 'flower' && p.kind !== 'bud') continue;
+      const dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz);
+      if (d < bd && (d < 0.05 || (dx * fx + dz * fz) / d > 0.2)) { bd = d; best = p; }
+    }
+    return best;
+  }
+  const newBug = (x, z, h) => ({ mode: 'ground', x, y: 0, z, h, plant: null, u: 0, a: 0, e: 0, hl: 0, vx: 0, vz: 0 });
+  // Advance the bug one step. Returns an event name when its mode changes (climb, top, leap, land, down, descend).
+  function stepBug(bug, fwd, turn, dt, plants) {
+    const PL = CONFIG.player; let ev = null;
+    if (bug.mode === 'ground') {
+      bug.h -= turn * PL.turn * dt * (0.5 + 0.5 * Math.abs(fwd || 0.6));
+      const sp = fwd * PL.speed * (fwd < 0 ? 0.5 : 1);
+      bug.x += Math.sin(bug.h) * sp * dt; bug.z += Math.cos(bug.h) * sp * dt; bug.y = 0;
+      if (fwd > 0.3) { const p = findStem(plants, bug.x, bug.z, bug.h, PL.climbReach); if (p) { bug.mode = 'stem'; bug.plant = p; bug.u = 0.02; ev = 'climb'; } }
+    } else if (bug.mode === 'stem') {
+      const p = bug.plant;
+      bug.h -= turn * PL.turn * dt;                                     // walk around the stem
+      bug.u += fwd * PL.climbSpeed / p.h * dt;
+      if (bug.u <= 0) {
+        const b0 = stemPoint(p, 0); bug.mode = 'ground'; bug.u = 0; bug.y = 0;
+        bug.x = b0[0] - Math.sin(bug.h) * PL.climbReach * 1.3; bug.z = b0[2] - Math.cos(bug.h) * PL.climbReach * 1.3; ev = 'down';
+      } else if (bug.u >= 1) {
+        const f = headFrame(p), w = [Math.sin(bug.h), 0, Math.cos(bug.h)];
+        bug.mode = 'head'; bug.u = 1; bug.a = 0; bug.e = 0; bug.hl = Math.atan2(dot(w, f.ua), dot(w, f.va)); ev = 'top';
+      }
+      if (bug.mode === 'stem') { const s = stemPoint(p, bug.u), r = p.stemW + 0.03; bug.x = s[0] - Math.sin(bug.h) * r; bug.y = s[1]; bug.z = s[2] - Math.cos(bug.h) * r; }
+    } else if (bug.mode === 'head') {
+      const f = headFrame(bug.plant), sp = fwd * PL.speed * 0.6;
+      bug.hl -= turn * PL.turn * dt;
+      bug.a += Math.sin(bug.hl) * sp * dt / (f.R * f.sq); bug.e += Math.cos(bug.hl) * sp * dt / (f.R / f.sq);
+      const wf = norm(add(scale(f.ua, Math.sin(bug.hl)), scale(f.va, Math.cos(bug.hl))));
+      if (Math.abs(wf[0]) + Math.abs(wf[2]) > 1e-3) bug.h = Math.atan2(wf[0], wf[2]);
+      const p = headPoint(f, bug.a, bug.e); bug.x = p[0]; bug.y = p[1]; bug.z = p[2];
+      const r = Math.hypot(bug.a, bug.e);
+      if (r > 0.92) { bug.mode = 'fall'; bug.vx = Math.sin(bug.h) * PL.leap; bug.vz = Math.cos(bug.h) * PL.leap; ev = 'leap'; }
+      else if (fwd < -0.3 && r < 0.12) { bug.mode = 'stem'; bug.u = 0.97; ev = 'descend'; }
+    } else if (bug.mode === 'fall') {                                    // drift down like a petal, steerable
+      bug.h -= turn * PL.turn * dt;
+      const k = Math.exp(-dt * 0.8); bug.vx *= k; bug.vz *= k;
+      bug.x += (bug.vx + Math.sin(bug.h) * Math.max(0, fwd) * 0.4) * dt + Math.sin(bug.y * 7) * 0.12 * dt;
+      bug.z += (bug.vz + Math.cos(bug.h) * Math.max(0, fwd) * 0.4) * dt;
+      bug.y -= PL.fallSpeed * dt;
+      if (bug.y <= 0) { bug.y = 0; bug.mode = 'ground'; ev = 'land'; }
+    }
+    return ev;
+  }
+  // Pose for drawing and cameras: position, forward and up vectors.
+  function bugPose(bug) {
+    if (bug.mode === 'stem') {
+      const p = bug.plant, t = norm(add(stemPoint(p, Math.min(1, bug.u + 0.02)), scale(stemPoint(p, Math.max(0, bug.u - 0.02)), -1)));
+      return { pos: [bug.x, bug.y, bug.z], fwd: t, up: [-Math.sin(bug.h), 0, -Math.cos(bug.h)] };
+    }
+    if (bug.mode === 'head') { const f = headFrame(bug.plant); return { pos: [bug.x, bug.y, bug.z], fwd: norm(add(scale(f.ua, Math.sin(bug.hl)), scale(f.va, Math.cos(bug.hl)))), up: f.n }; }
+    return { pos: [bug.x, bug.y, bug.z], fwd: [Math.sin(bug.h), 0, Math.cos(bug.h)], up: [0, 1, 0] };
+  }
+  // how much the breeze moves the bug at its spot (matches the plant it is on)
+  const bugSway = bug => bug.mode === 'stem' ? Math.pow(bug.u, 1.4) : bug.mode === 'head' ? 1 : 0;
+
+  // Body (shell dome, head, antennae) as one piece; legs are separate so they can step.
+  function bugGeometry() {
     const b = makeBuffer(), A = CONFIG.atlas;
-    const spine = []; for (let i = 0; i <= 6; i++) { const u = i / 6; spine.push([0, 0.26 * u, Math.sin(u * 2) * 0.02]); }
-    for (const a of [0, Math.PI / 2]) strip(b, spine, [Math.cos(a), 0, Math.sin(a)], 0.018, A.stem, (u, sg) => [(sg + 1) / 2, 1 - u], u => u * 0.4, 0, 1);
-    for (const sg of [-1, 1]) { const pts = []; for (let i = 0; i <= 6; i++) { const v = i / 6; pts.push([sg * 0.12 * v, 0.06 + 0.08 * v - 0.06 * v * v, -0.02]); } strip(b, pts, [0, 0.3, 1], 0.035, A.leaf, (v, s) => [v, (s + 1) / 2], () => 0.2, 0, 1); }
-    const n = norm([0, 0.55, 1]), [ua, va] = facingBasis(n);
-    card(b, add(spine[6], scale(n, 0.01)), 0.1, ua, va, A.bloom, 0.5, 0, 1);
+    head(b, [0, 0.055, -0.01], [0, 1, 0], 0.075, A.shell, { sq: 1.3, cup: -0.55, wob: 0.03, ph: 1 }, 0, 1);
+    head(b, [0, 0.045, 0.095], norm([0, 1, 0.6]), 0.032, A.pinwheel, { sq: 1.1, cup: -0.4 }, 0, 1);
+    for (const sg of [-1, 1]) {
+      const pts = []; for (let i = 0; i <= 6; i++) { const u = i / 6; pts.push([sg * (0.012 + 0.035 * u), 0.06 + 0.055 * u - 0.015 * u * u * u, 0.115 + 0.07 * u - 0.03 * u * u * u]); }
+      strip(b, pts, [0, 0, 1], 0.004, A.stem, (u, s) => [(s + 1) / 2, 1 - u], () => 0, 0, 1);
+    }
     return { pos: new Float32Array(b.pos), uv: new Float32Array(b.uv), motion: new Float32Array(b.motion), bloom: new Float32Array(b.bloom), idx: new Uint32Array(b.idx) };
   }
+  function legGeometry() {
+    const b = makeBuffer(), A = CONFIG.atlas;
+    strip(b, [[0, 0, 0], [0.045, 0.03, 0], [0.085, -0.035, 0], [0.095, -0.045, 0]], [0, 0, 1], 0.006, A.stem, (u, s) => [(s + 1) / 2, 1 - u], () => 0, 0, 1);
+    return { pos: new Float32Array(b.pos), uv: new Float32Array(b.uv), motion: new Float32Array(b.motion), bloom: new Float32Array(b.bloom), idx: new Uint32Array(b.idx) };
+  }
+
 
   function applyCollect(plants, x, z) {
     const W = CONFIG.world; let n = 0;
     for (const p of plants) { const d = Math.hypot(p.x - x, p.z - z); if (d < W.bloomRadius) { p.target = Math.min(1, (p.target ?? W.startBloom) + W.bloomPerSeed * (1 - d / W.bloomRadius)); n++; } }
     return n;
   }
-  function seedReached(px, pz, s, radius = CONFIG.player.collectRadius) { return Math.hypot(px - s.x, pz - s.z) < radius; }
+  function seedReached(px, pz, s, radius = CONFIG.player.collectRadius, py = null, sy = s.y) { return Math.hypot(px - s.x, pz - s.z) < radius && (py == null || Math.abs(py - sy) < CONFIG.player.collectHeight); }
 
   // ---- theory (same conventions as the jam band's SOUND.theory) ----
   const MODES = { major: [0,2,4,5,7,9,11], minor: [0,2,3,5,7,8,10], dorian: [0,2,3,5,7,9,10], mixolydian: [0,2,4,5,7,9,10] };
@@ -341,7 +423,7 @@ const FlowerCore = (() => {
   const midiHz = m => 440 * Math.pow(2, (m - 69) / 12);
 
   setPalette('coral');
-  return { CONFIG, setStyle, setPalette, mod, clamp, rng, hash, pondValue, fieldValue, isWater, zoneAt, breeze, rippleField, addRipple, generateChunk, chunkGeometry, overheadCamera, playerGeometry, applyCollect, seedReached,
+  return { CONFIG, setStyle, setPalette, mod, clamp, rng, hash, pondValue, fieldValue, isWater, zoneAt, breeze, rippleField, addRipple, generateChunk, chunkGeometry, overheadCamera, stemPoint, headFrame, headPoint, findStem, newBug, stepBug, bugPose, bugSway, bugGeometry, legGeometry, applyCollect, seedReached,
            MODES, scalePcs, romanChord, rankInterval, nearestPitch, seedNote, voicePad, midiHz };
 })();
 </script>
@@ -444,6 +526,21 @@ const FlowerCore = (() => {
       fillShape(pts);
       for (let k = 0; k < 8; k++) { const v = -0.8 + 1.6 * (k + rnd() * 0.5) / 7.5, line = []; for (let i = 0; i <= 50; i++) line.push(at(i / 50, v, k)); brush(line, 7 + rnd() * 2); }
       outline(pts, 9);
+    })();
+    // 8. beetle shell: oval with a center seam, strokes following its curve, a front band and a few open spots
+    (function shell() {
+      const [x0, y0, w, h] = A.shell, cx = x0 + w / 2, cy = y0 + h / 2, rx = w / 2 - 20, ry = h / 2 - 50, e = wav(0.03);
+      const pts = []; for (let i = 0; i < 160; i++) { const a = i / 160 * 6.2832; pts.push([cx + Math.cos(a) * rx * (1 + e(a)), cy + Math.sin(a) * ry * (1 + e(a))]); }
+      fillShape(pts);
+      for (const sd of [-1, 1]) for (let k = 0; k < 8; k++) {
+        const f = 0.12 + 0.85 * (k + rnd() * 0.3) / 8, line = [];
+        for (let i = 0; i <= 30; i++) { const t = -0.92 + 1.84 * i / 30; line.push([cx + t * rx * 0.97, cy + sd * f * ry * Math.sqrt(Math.max(0, 1 - t * t))]); }
+        brush(line, 6 + rnd() * 2);
+      }
+      brush([[cx - rx * 0.95, cy], [cx + rx * 0.62, cy]], 12);
+      const band = []; for (let i = 0; i <= 24; i++) { const t = -1 + 2 * i / 24; band.push([cx + rx * 0.62 - 18 * (1 - t * t), cy + t * ry * 0.78]); } brush(band, 14);
+      for (let k = 0; k < 5; k++) { const sx = cx - rx * (0.1 + 0.6 * rnd()), sy = cy + (rnd() < 0.5 ? -1 : 1) * ry * (0.3 + 0.3 * rnd()), r = 14 + rnd() * 10; g.fillStyle = paper; g.beginPath(); g.arc(sx, sy, r, 0, 6.2832); g.fill(); const c = []; for (let i = 0; i <= 20; i++) c.push([sx + Math.cos(i / 20 * 6.2832) * r, sy + Math.sin(i / 20 * 6.2832) * r]); brush(c, 6); }
+      outline(pts, 11);
     })();
     // 7. stem ribbon: wobbly bands, ink | paper | ink line | paper | ink
     (function stem() {
@@ -618,8 +715,18 @@ const FlowerCore = (() => {
   const chunks = new Map();        // key -> { mesh, plants, seeds }
   const ripples = [];              // fixed slots mirrored into uRip
   const state = { t: 0, started: false, view: 'third', tilt: CFG.camera.high.tilt, rings: 0 };
-  const player = { x: 2, z: 2, y: 0, h: 0.6, pitch: 0.05, bob: 0, inWater: false, moving: 0, waterClock: 0 };
-  const playerMesh = meshFrom(C.playerGeometry()); playerMesh.frustumCulled = false; scene.add(playerMesh);
+  // The player is a small beetle. `player` is its state (see FlowerCore.stepBug); the mesh is a body plus six stepping legs.
+  const player = Object.assign(C.newBug(2, 2, 0.6), { pitch: 0.05, bob: 0, inWater: false, moving: 0, waterClock: 0 });
+  // the bug shares the plant shader and its live uniforms, but never dissolves near the camera
+  const bugMat = new T.ShaderMaterial({ side: T.DoubleSide, uniforms: { ...plantMat.uniforms, uNearFade: { value: 0 } }, vertexShader: plantMat.vertexShader, fragmentShader: plantMat.fragmentShader });
+  const playerMesh = new T.Group(), bodyMesh = meshFrom(C.bugGeometry()), legGeo = meshFrom(C.legGeometry()).geometry, legs = [];
+  bodyMesh.material = bugMat; bodyMesh.frustumCulled = false; playerMesh.add(bodyMesh);
+  for (const sd of [-1, 1]) for (const [k, z] of [[0, 0.045], [1, 0], [2, -0.05]].map(([k, z]) => [k, z])) {
+    const leg = new T.Mesh(legGeo, bugMat); leg.frustumCulled = false; leg.position.set(sd * 0.03, 0.045, z); leg.scale.x = sd;
+    leg.userData = { sd, k, base: (k - 1) * 0.5 * sd }; leg.rotation.y = leg.userData.base; playerMesh.add(leg); legs.push(leg);
+  }
+  scene.add(playerMesh);
+  const tmpV = new T.Vector3();
 
   function loadChunk(cx, cz, lod) {
     const key = cx + ',' + cz, old = chunks.get(key);
@@ -645,6 +752,7 @@ const FlowerCore = (() => {
     }
   }
   const allPlants = () => [...chunks.values()].flatMap(c => c.plants);
+  function nearPlants() { const k = Math.floor(player.x / W.chunk) + ',' + Math.floor(player.z / W.chunk), ch = chunks.get(k); return ch ? ch.plants : []; }
 
   function stepBloom(dt) {
     for (const ch of chunks.values()) {
@@ -685,10 +793,10 @@ const FlowerCore = (() => {
     let n = 0;
     for (const ch of chunks.values()) {
       for (let i = ch.seeds.length - 1; i >= 0; i--) {
-        const s = ch.seeds[i], [bx, bz] = C.breeze(s.x, s.z, state.t);
-        const y = s.y + Math.sin(state.t * 0.8 + s.ph) * 0.05;
-        if (state.started && C.seedReached(player.x, player.z, s)) { ch.seeds.splice(i, 1); collected.add(s.id); collect(s, y); continue; }
-        if (n < MAXSEEDS) { seedPos.set([s.x + bx * 2, y, s.z + bz * 2], n * 3); n++; }
+        const s = ch.seeds[i], [bx, bz] = C.breeze(s.x, s.z, state.t), drift = s.onHead ? 1 : 2;
+        const y = s.y + Math.sin(state.t * 0.8 + s.ph) * (s.onHead ? 0.02 : 0.04);
+        if (state.started && C.seedReached(player.x, player.z, s, undefined, player.y, y)) { ch.seeds.splice(i, 1); collected.add(s.id); collect(s, y); continue; }
+        if (n < MAXSEEDS) { seedPos.set([s.x + bx * drift, y, s.z + bz * drift], n * 3); n++; }
       }
     }
     seedGeo.setDrawRange(0, n); seedGeo.attributes.position.needsUpdate = true;
@@ -699,7 +807,7 @@ const FlowerCore = (() => {
     const plants = allPlants();
     C.applyCollect(plants, s.x, s.z);
     for (const p of plants) bloomMemory.set(p.id, p.target);
-    audio.seed((y - CFG.seeds.minY) / (CFG.seeds.maxY - CFG.seeds.minY), 0);
+    audio.seed(s.onHead ? 0.85 + Math.random() * 0.15 : (y - CFG.seeds.minY) / (CFG.seeds.maxY - CFG.seeds.minY), 0);
     const n = collected.size;
     if (n === 1) say('the flowers remember you', 4500);
     else if (n % 12 === 0) say(['the meadow hums', 'everything leans toward you', 'the water carries your song'][(n / 12 - 1) % 3], 4500);
@@ -782,28 +890,40 @@ const FlowerCore = (() => {
     const kf = (keys.has('w') || keys.has('arrowup')) - (keys.has('s') || keys.has('arrowdown'));
     const kt = (keys.has('d') || keys.has('arrowright')) - (keys.has('a') || keys.has('arrowleft'));
     const fwd = C.clamp(input.fwd + kf, -1, 1), turn = C.clamp(input.turn + kt, -1, 1);
-    player.h -= turn * CFG.player.turn * dt * (0.5 + 0.5 * Math.abs(fwd || 0.6));
-    const sp = fwd * CFG.player.speed * (fwd < 0 ? 0.5 : 1);
-    player.x += Math.sin(player.h) * sp * dt; player.z += Math.cos(player.h) * sp * dt;
+    const ev = C.stepBug(player, fwd, turn, dt, nearPlants());
+    if (ev === 'land') ripple(false, player.x, player.z, 0.4);
+    if (ev === 'top') { if (!state.toldTop) { state.toldTop = true; say('the view from up here', 3500); } }
+    if (ev === 'climb' && !state.toldClimb) { state.toldClimb = true; say('climbing', 2000); }
     player.moving += ((Math.abs(fwd) > 0.05 ? 1 : 0) - player.moving) * Math.min(1, dt * 4);
     player.bob += dt * (3 + 5 * Math.abs(fwd));
-    player.inWater = C.isWater(player.x, player.z);
+    player.inWater = player.mode === 'ground' && C.isWater(player.x, player.z);
     if (player.inWater && Math.abs(fwd) > 0.05) { player.waterClock += dt; if (player.waterClock > CFG.player.waterRippleEvery) { player.waterClock = 0; ripple(false, player.x, player.z, 0.35); } }
+    // draw the bug where the breeze and ripples have moved the plant it is on (same field as the shaders)
+    const pose = C.bugPose(player), sw = C.bugSway(player), [bx, bz] = C.breeze(player.x, player.z, state.t);
     const rf = C.rippleField(player.x, player.z, state.t, ripples);
-    player.y = (player.inWater ? 0.01 + Math.sin(state.t * 1.3) * 0.012 : Math.abs(Math.sin(player.bob)) * 0.012 * player.moving) + rf.lift * 0.8;
-    playerMesh.position.set(player.x, player.y, player.z); playerMesh.rotation.y = player.h;
-    playerMesh.rotation.z = Math.sin(player.bob) * 0.06 * player.moving; playerMesh.visible = state.view !== 'first';
-    playerMesh.scale.setScalar(state.view === 'high' ? 3 : 1); // stay findable from above
+    const lift = player.mode === 'ground' ? (player.inWater ? 0.01 + Math.sin(state.t * 1.3) * 0.012 : Math.abs(Math.sin(player.bob)) * 0.006 * player.moving) + rf.lift * 0.8 : rf.lift * 0.4 * sw;
+    state.drawPos = [pose.pos[0] + (bx + rf.px) * sw, pose.pos[1] + lift, pose.pos[2] + (bz + rf.pz) * sw];
+    playerMesh.position.set(...state.drawPos);
+    playerMesh.up.set(...pose.up); playerMesh.lookAt(tmpV.set(state.drawPos[0] + pose.fwd[0], state.drawPos[1] + pose.fwd[1], state.drawPos[2] + pose.fwd[2]));
+    for (const leg of legs) { const { sd, k, base } = leg.userData; leg.rotation.y = base + Math.sin(player.bob * 1.6 + k * 2.1 + (sd > 0 ? Math.PI : 0)) * 0.45 * player.moving * sd; }
+    playerMesh.visible = state.view !== 'first';
+    playerMesh.scale.setScalar(state.view === 'high' ? 4 : 1); // stay findable from above
     updateChunks(); stepBloom(dt); updateSeeds(dt);
     ground.position.set(Math.round(player.x), 0, Math.round(player.z));
 
     // camera
-    const fx = Math.sin(player.h), fz = Math.cos(player.h);
+    const fx = Math.sin(player.h), fz = Math.cos(player.h), [px, py, pz] = state.drawPos;
     if (state.view === 'third') {
-      const c3 = CFG.camera.third, d = c3.dist * (1 - player.pitch * 0.3), hgt = c3.height + player.pitch * 1.2;
-      camPos.set(player.x - fx * d, Math.max(0.12, hgt), player.z - fz * d);
-      camLook.set(player.x + fx * 0.6, c3.look, player.z + fz * 0.6);
-      const k = 1 - Math.exp(-dt * 5); camera.position.lerp(camPos, k);
+      const c3 = CFG.camera.third;
+      if (player.mode === 'stem') {         // from out beside the stem, looking up the way you are climbing
+        camPos.set(px + pose.up[0] * 0.7, py - 0.05 + player.pitch * 0.6, pz + pose.up[2] * 0.7); camLook.set(px, py + 0.18, pz);
+      } else if (player.mode === 'head') {  // behind and above you, on the flower
+        camPos.set(px - pose.fwd[0] * 0.85 + pose.up[0] * 0.5, py - pose.fwd[1] * 0.85 + pose.up[1] * 0.5 + player.pitch, pz - pose.fwd[2] * 0.85 + pose.up[2] * 0.5); camLook.set(px + pose.fwd[0] * 0.4, py + 0.05, pz + pose.fwd[2] * 0.4);
+      } else {
+        const d = c3.dist * (1 - player.pitch * 0.3), hgt = c3.height + player.pitch * 1.2;
+        camPos.set(px - fx * d, py + Math.max(0.08, hgt), pz - fz * d); camLook.set(px + fx * 0.5, py + c3.look, pz + fz * 0.5);
+      }
+      const k = 1 - Math.exp(-dt * 4); camera.position.lerp(camPos, k);
       camera.lookAt(camLook);
     } else if (state.view === 'high') {
       const oc = C.overheadCamera(player.x, player.z, player.h, state.tilt);
@@ -812,10 +932,11 @@ const FlowerCore = (() => {
       shared.uFogNear.value = oc.fogNear; shared.uFogFar.value = oc.fogFar; state.rings = oc.rings;
       plantMat.uniforms.uNearFade.value = CFG.camera.nearFade.high * (1 - 0.65 * state.tilt);
     } else {
-      const ey = CFG.player.eye + player.y + Math.sin(player.bob * 2) * 0.006 * player.moving;
-      camera.position.set(player.x + fx * 0.04, ey, player.z + fz * 0.04);
-      const cp = Math.cos(player.pitch);
-      camera.lookAt(player.x + fx * cp * 5, ey + Math.sin(player.pitch) * 5, player.z + fz * cp * 5);
+      const e = CFG.player.eye, bob = Math.sin(player.bob * 2) * 0.004 * player.moving;
+      const ex = px + pose.up[0] * e + pose.fwd[0] * 0.1, ey = py + pose.up[1] * e + pose.fwd[1] * 0.1 + bob, ez = pz + pose.up[2] * e + pose.fwd[2] * 0.1;
+      camera.position.set(ex, ey, ez);
+      const cp = Math.cos(player.pitch), sp = Math.sin(player.pitch);
+      camera.lookAt(ex + (pose.fwd[0] * cp + pose.up[0] * sp) * 5, ey + (pose.fwd[1] * cp + pose.up[1] * sp) * 5, ez + (pose.fwd[2] * cp + pose.up[2] * sp) * 5);
     }
   }
 
@@ -867,7 +988,7 @@ const FlowerCore = (() => {
   beginEl.addEventListener('click', () => {
     state.started = true; beginEl.classList.add('gone'); viewEl.hidden = false; lookEl.hidden = false; lookEl.textContent = 'look: ' + CFG.style; colorsEl.hidden = false; colorsEl.textContent = 'colors: ' + CFG.colors;
     if (audio.start()) muteEl.hidden = false;
-    say('wander. the seeds are singing.', 4500);
+    say('wander. some seeds rest high in the flowers.', 4500);
   });
 
   window.__flower = { updateChunks, state, player, chunks, ripples, pulse, toggleView, nextLook, nextColors, collected, renderer }; // for tests and tinkering

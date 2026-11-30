@@ -69,7 +69,7 @@ test('chunks are deterministic and plants sit in the right zones', () => {
       if (p.kind === 'lily') assert.equal(z, 'pond'); else if (p.kind === 'reeds') assert.equal(z, 'shore'); else assert.ok(z === 'meadow' || z === 'field', `${p.kind} in ${z}`);
       assert.ok(p.x >= cx * W.chunk && p.x < (cx + 1) * W.chunk);
     }
-    assert.ok(ch.seeds.length >= W.seedsPerChunk[0] && ch.seeds.length <= W.seedsPerChunk[1]);
+    const ground = ch.seeds.filter(x => !x.onHead).length; assert.ok(ground >= W.seedsPerChunk[0] && ground <= W.seedsPerChunk[1]);
   }
   assert.ok(n > 500, `only ${n} plants`);
 });
@@ -87,7 +87,7 @@ test('chunk geometry is well-formed: aligned attributes, finite, UVs in the atla
     assert.equal(g.ranges.reduce((s, [, n]) => s + n, 0), nv);
     assert.ok(nv < 60000, `${nv} vertices is too many for a phone`);
   }
-  const pg = C.playerGeometry(); assert.equal(pg.uv.length, pg.pos.length / 3 * 2);
+  const pg = C.bugGeometry(); assert.equal(pg.uv.length, pg.pos.length / 3 * 2);
 });
 
 test('plate scale: giant flower heads tower over the small player flower', () => {
@@ -178,4 +178,57 @@ test('far chunks are cheap silhouettes', () => {
     for (const v of far.pos) assert.ok(Number.isFinite(v));
   }
   C.setStyle('overgrown');
+});
+
+// ---- the bug ----
+const aFlower = () => { for (let cx = 0; cx < 6; cx++) { const p = C.generateChunk(cx, 0).plants.find(q => q.kind === 'flower' && q.el > 0.5 && q.h > 2); if (p) return p; } throw new Error('no flower'); };
+
+test('bug walks on the ground and climbs a stem it walks into', () => {
+  const p = aFlower(), PL = C.CONFIG.player;
+  const bug = C.newBug(p.x, p.z - PL.climbReach * 0.8, 0);  // facing +z, toward the stem
+  let ev = null; for (let i = 0; i < 5 && !ev; i++) ev = C.stepBug(bug, 1, 0, 0.05, [p]);
+  assert.equal(ev, 'climb'); assert.equal(bug.mode, 'stem');
+  let y0 = bug.y; for (let i = 0; i < 10; i++) C.stepBug(bug, 1, 0, 0.05, [p]);
+  assert.ok(bug.y > y0, 'goes up');
+  const steps = []; for (let i = 0; i < 2000 && bug.mode === 'stem'; i++) steps.push(C.stepBug(bug, 1, 0, 0.05, [p]));
+  assert.equal(bug.mode, 'head'); assert.ok(steps.includes('top'));
+  const top = C.stemPoint(p, 1); assert.ok(Math.hypot(bug.x - top[0], bug.y - top[1], bug.z - top[2]) < p.headR, 'stands on the head');
+});
+
+test('walking off a flower head drifts down and lands; backing down a stem returns to the ground', () => {
+  const p = aFlower(), bug = C.newBug(p.x, p.z, 0);
+  Object.assign(bug, { mode: 'head', plant: p, a: 0, e: 0, hl: 0.3 });
+  const evs = []; for (let i = 0; i < 4000 && bug.mode !== 'ground'; i++) { const e = C.stepBug(bug, 1, 0, 0.05, [p]); if (e) evs.push(e); }
+  assert.deepEqual(evs, ['leap', 'land']); assert.equal(bug.y, 0);
+  const b2 = C.newBug(p.x, p.z, 0); Object.assign(b2, { mode: 'stem', plant: p, u: 0.3 });
+  let ev; for (let i = 0; i < 2000 && b2.mode === 'stem'; i++) ev = C.stepBug(b2, -1, 0, 0.05, [p]);
+  assert.equal(ev, 'down'); assert.equal(b2.mode, 'ground');
+  assert.ok(Math.hypot(b2.x - p.x, b2.z - p.z) > C.CONFIG.player.climbReach, 'steps clear so it does not re-climb at once');
+});
+
+test('bug pose: up is the head normal on a flower, outward on a stem; vectors are unit length', () => {
+  const p = aFlower(), bug = C.newBug(p.x, p.z, 1);
+  for (const st of [{ mode: 'ground' }, { mode: 'stem', plant: p, u: 0.5 }, { mode: 'head', plant: p, a: 0.2, e: -0.1, hl: 1 }]) {
+    Object.assign(bug, st); const ps = C.bugPose(bug);
+    for (const v of [ps.fwd, ps.up]) assert.ok(Math.abs(Math.hypot(...v) - 1) < 1e-6);
+    if (st.mode === 'head') assert.deepEqual(ps.up, C.headFrame(p).n);
+  }
+});
+
+test('some seeds rest in flower heads, high enough that only climbing reaches them', () => {
+  let n = 0;
+  for (let cx = -2; cx <= 2; cx++) for (let cz = -2; cz <= 2; cz++) for (const s of C.generateChunk(cx, cz).seeds) if (s.onHead) {
+    n++; assert.ok(s.y > 1, `head seed at ${s.y.toFixed(2)}`);
+    assert.ok(!C.seedReached(s.x, s.z, s, undefined, 0, s.y), 'not from the ground');
+    assert.ok(C.seedReached(s.x, s.z, s, undefined, s.y - 0.1, s.y), 'yes from the flower');
+  }
+  assert.ok(n > 10, `only ${n} head seeds`);
+});
+
+test('bug model is well-formed', () => {
+  for (const g of [C.bugGeometry(), C.legGeometry()]) {
+    assert.equal(g.uv.length, g.pos.length / 3 * 2);
+    for (const v of g.pos) assert.ok(Number.isFinite(v));
+    for (const i of g.idx) assert.ok(i < g.pos.length / 3);
+  }
 });
