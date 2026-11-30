@@ -427,3 +427,51 @@ test('plants carry their hierarchy: grass and leaves yield, giant stems barely d
   });
   for (const v of g.pivot) assert.ok(Number.isFinite(v));
 });
+
+test('camera and bodies have independent springs: camera clears fast without sway, bodies rustle back; pushes add', () => {
+  const B = C.CONFIG.bend, body = C.makeBendField(), cam = C.makeBendField(B.camK, B.camC);
+  C.bendStamp(body, 0, 0, 0, 0.3, 0, 0, 1); C.bendStamp(cam, 0, 0, 0, 0.3, 0, 0, 1);
+  const trace = f => { let min = 0, settle = null; for (let t = 0; t < 3; t += 1 / 60) { C.bendStep(f, 1 / 60); const d = C.bendAt(f, 0.2, 0)[0]; min = Math.min(min, d); if (Math.abs(d) >= 0.01) settle = t; /* last moment it was still visibly bent */ } return { min, settle }; };
+  const b = trace(body), c = trace(cam);
+  assert.ok(c.settle < b.settle, `camera settles first (${c.settle.toFixed(2)}s vs ${b.settle.toFixed(2)}s)`);
+  assert.ok(c.min > -0.02, 'camera field does not swing back past rest (no sway)');
+  assert.ok(b.min < -0.02, 'body field rustles back a little');
+  const both = C.bendPoint([0, 1, 0], [0, 0, 0], 1, 1, [0.3, 0], 0.05, [0.3, 0], 0.4), one = C.bendPoint([0, 1, 0], [0, 0, 0], 1, 1, [0.3, 0], 0.05);
+  assert.ok(both[0] > one[0], 'camera and body pushes add up');
+});
+
+// ---- pollination ----
+test('moths pick the nearest unpollinated blossom in reach, skipping full and claimed ones', () => {
+  const plants = C.generateChunk(0, 0).plants, fl = plants.filter(p => p.kind === 'flower' || p.kind === 'bud');
+  const x = fl[0].x + fl[0].lx, z = fl[0].z + fl[0].lz, none = () => 0;
+  assert.equal(C.nextBlossom(plants, x, z, 7, none, new Set()).id, fl[0].id);
+  const next = C.nextBlossom(plants, x, z, 7, p => p.id === fl[0].id ? 1 : 0, new Set());
+  assert.notEqual(next?.id, fl[0].id, 'a full blossom is skipped');
+  assert.notEqual(C.nextBlossom(plants, x, z, 7, none, new Set([fl[0].id]))?.id, fl[0].id, 'a claimed blossom is skipped');
+  assert.equal(C.nextBlossom(plants, x + 1000, z, 7, none, new Set()), null, 'nothing out of reach');
+});
+
+test('a flower\'s blossom is the last HEAD_VERTS vertices of its range (where pollen is written)', () => {
+  const ch = C.generateChunk(1, 0), g = C.chunkGeometry(ch);
+  ch.plants.forEach((p, i) => {
+    if (p.kind !== 'flower' && p.kind !== 'bud') return;
+    const [v0, n] = g.ranges[i], top = C.stemPoint(p, 1);
+    for (let v = v0 + n - C.HEAD_VERTS; v < v0 + n; v++) { assert.ok(Math.abs(g.pivot[v * 4] - top[0]) < 1e-4 && Math.abs(g.pivot[v * 4 + 1] - top[1]) < 1e-4, 'head vertices pivot at the stem top (float32)'); }
+    assert.ok(Math.abs(g.pivot[(v0 + n - C.HEAD_VERTS - 1) * 4 + 1] - top[1]) > 1e-4, 'the vertex before is not part of the head');
+  });
+});
+
+test('every color scheme has an accent that reads on its paper and differs from its ink', () => {
+  const lum = h => { const n = parseInt(h.slice(1), 16), c = [16, 8, 0].map(s => ((n >> s) & 255) / 255).map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+  for (const [name, pal] of Object.entries(C.CONFIG.palettes)) {
+    assert.match(pal.accent, /^#[0-9a-f]{6}$/, name);
+    assert.notEqual(pal.accent, pal.ink, name);
+    const d = Math.abs(lum(pal.accent) - lum(pal.paper)); assert.ok(d > 0.08, `${name}: accent vs paper ${d.toFixed(3)}`);
+  }
+});
+
+test('the dragonfly gets height: a high ceiling, and the highest seeds are only up there', () => {
+  assert.ok(C.CONFIG.dragonfly.maxY >= 50);
+  let high = 0; for (let cx = -4; cx <= 4; cx++) for (let cz = -4; cz <= 4; cz++) for (const s of C.generateChunk(cx, cz).seeds) if (s.sky && s.y > 14) { high++; assert.ok(s.y < C.CONFIG.dragonfly.maxY && !C.isWater(s.x, s.z)); }
+  assert.ok(high > 5, `${high} very high seeds`);
+});
