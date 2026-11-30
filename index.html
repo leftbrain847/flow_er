@@ -11,7 +11,7 @@
   html, body { margin: 0; height: 100%; background: var(--sky); overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; overscroll-behavior: none; }
   canvas { display: block; position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; }
   button { font: inherit; color: inherit; -webkit-tap-highlight-color: transparent; }
-  .pill { position: fixed; background: rgba(251,247,242,.2); border: 1px solid rgba(251,247,242,.6); color: var(--paper); border-radius: 999px; padding: 9px 15px; font: 15px/1 system-ui, -apple-system, sans-serif; cursor: pointer; backdrop-filter: blur(2px); }
+  .pill { position: fixed; background: rgba(20,24,60,.42); border: 1px solid rgba(251,247,242,.55); color: #fbf7f2; border-radius: 999px; padding: 9px 15px; font: 15px/1 system-ui, -apple-system, sans-serif; cursor: pointer; backdrop-filter: blur(2px); }
   #view { top: calc(14px + env(safe-area-inset-top)); right: 14px; }
   #look { top: calc(14px + env(safe-area-inset-top)); left: 14px; }
   #colors { top: calc(62px + env(safe-area-inset-top)); left: 14px; }
@@ -23,13 +23,13 @@
   #map.on + #maphint { display: block; }
   #mute { bottom: calc(14px + env(safe-area-inset-bottom)); right: 14px; }
   #begin { position: fixed; inset: 0; width: 100%; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
-           background: rgba(232,115,95,.35); border: 0; color: var(--paper); cursor: pointer; font: italic 300 clamp(48px, 14vw, 96px)/1 Georgia, 'Times New Roman', serif; text-shadow: 0 1px 14px rgba(31,47,168,.3); }
+           background: rgba(20,24,60,.62); border: 0; color: #fbf7f2; cursor: pointer; font: italic 300 clamp(48px, 14vw, 96px)/1 Georgia, 'Times New Roman', serif; text-shadow: 0 2px 18px rgba(0,0,0,.35); }
   #begin small { font: 400 16px/1.55 system-ui, -apple-system, sans-serif; font-style: normal; max-width: 20em; padding: 0 20px; text-align: center; opacity: .95; }
   #begin.gone { opacity: 0; pointer-events: none; transition: opacity 1.6s ease; }
   #stick { position: fixed; width: 112px; height: 112px; margin: -56px 0 0 -56px; border-radius: 50%; border: 1.5px solid rgba(251,247,242,.55); pointer-events: none; opacity: 0; transition: opacity .3s; }
   #stick.on { opacity: 1; }
   #knob { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; background: rgba(251,247,242,.45); }
-  #msg { position: fixed; left: 16px; right: 16px; top: 16%; text-align: center; color: var(--paper); font: italic 300 clamp(20px, 5.5vw, 30px)/1.3 Georgia, serif; opacity: 0; transition: opacity 2.5s ease; pointer-events: none; text-shadow: 0 1px 10px rgba(31,47,168,.35); }
+  #msg { position: fixed; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); top: 16%; text-align: center; color: #fbf7f2; background: rgba(20,24,60,.48); padding: 8px 18px; border-radius: 22px; font: italic 300 clamp(20px, 5.5vw, 30px)/1.3 Georgia, serif; opacity: 0; transition: opacity 2.5s ease; pointer-events: none; text-shadow: 0 1px 10px rgba(31,47,168,.35); }
   #msg.on { opacity: 1; }
 </style>
 </head>
@@ -77,12 +77,15 @@ const FlowerCore = (() => {
     // The world starts as an ink sketch on paper; color washes in where you wake it. One field drives ground, plants, sky and map.
     paint: { cell: 2, texSize: 256, seedRadius: 8, seedAmount: 1, walkRadius: 2.6, walkRate: 0.6, walkCap: 0.4, startRadius: 6, ease: 1.4, saveEvery: 4,
              sketch: { paper: '#f2eee5', ink: '#5b6076', water: '#f6f3ec', sky: '#ece8df' } },
+    // Things bend out of your way: a spring-damper displacement field around you that movers stamp into
+    // (beetle, camera, tadpole, dragonfly downwash, moths). Plants sample it at their pivots and rotate (never stretch).
+    bend: { n: 96, cell: 0.125, k: 26, c: 5, maxAngle: 1.35, beetle: 0.3, camera: 0.42, tadpole: 0.34, moth: 0.12 },
     breeze: { amp: 0.05, k: 0.35, speed: 0.9, gustAmp: 0.13, gustSpeed: 2.2, gustPeriod: 40, gustWidth: 5 },
     ripple: { speed: 2.4, life: 4.5, band: 0.9, push: 0.35, lift: 0.1, bigSlots: 4, smallSlots: 8 },
     player: { speed: 0.95, turn: 1.9, lookTurn: 0.0055, lookPitch: 0.004, eye: 0.1, waterRippleEvery: 0.5, collectRadius: 0.32, collectHeight: 0.3, pulseAmp: 0.7,
               climbSpeed: 0.6, climbReach: 0.3, fallSpeed: 0.42, leap: 0.7,
               climbCenter: 0.7, body: 0.07, steer: 3.2, steerLook: 0.6, push: 0.34 },
-    camera: { fov: 66, near: 0.03, far: 220, fogNear: 9, fogFar: 32, third: { dist: 1.05, height: 0.42, look: 0.12 }, high: { radius: 18, minAngle: 8, maxAngle: 76, dist: 2, reach: 12, lookRise: 3, tilt: 0.2, fogNear: 20, fogFar: 48, fogNearFar: 45, fogFarFar: 125, farAt: 0.3, farRings: 3, buildsPerFrame: 2 }, nearFade: { third: 0.5, first: 0.12, high: 7 }, pitchMin: -0.55, pitchMax: 0.6 },
+    camera: { fov: 66, near: 0.03, far: 220, fogNear: 9, fogFar: 32, third: { dist: 1.05, height: 0.42, look: 0.12 }, high: { radius: 18, minAngle: 8, maxAngle: 76, dist: 2, reach: 12, lookRise: 3, tilt: 0.2, fogNear: 20, fogFar: 48, fogNearFar: 45, fogFarFar: 125, farAt: 0.3, farRings: 3, buildsPerFrame: 2 }, nearFade: { third: 0.22, first: 0.08, high: 7 }, pitchMin: -0.55, pitchMax: 0.6 },
     seeds: { minY: 0.06, maxY: 0.3, size: 0.18, glow: 0.6, onHeads: 0.35 },
     // Looks to compare (switch with ?style=): size scales plants, density multiplies how many, wild = hand-drawn irregularity.
     styles: { lush: { size: 1.5, density: 2.2, wild: 0.6 }, overgrown: { size: 2.0, density: 3.4, wild: 0.85 }, towering: { size: 3.0, density: 1.9, wild: 1.0 } },
@@ -145,6 +148,60 @@ const FlowerCore = (() => {
     for (let i = lo; i < lo + n; i++) { const s = slots[i]; if (!s || !(s.amp > 0)) { k = i; break; } if (s.t0 < oldest) { oldest = s.t0; k = i; } }
     slots[k] = { x, z, t0, amp };
     return k;
+  }
+
+  // ---- the bend field ----
+  function makeBendField() { const n = CONFIG.bend.n, a = () => new Float32Array(n * n); return { n, cell: CONFIG.bend.cell, i0: -n / 2, j0: -n / 2, dx: a(), dz: a(), vx: a(), vz: a(), py: a(), live: false }; }
+  // Keep the field centred on you; values stay anchored to the world when it shifts.
+  function bendRecenter(f, x, z) {
+    const n = f.n, ci = Math.floor(x / f.cell) - n / 2, cj = Math.floor(z / f.cell) - n / 2;
+    if (Math.abs(ci - f.i0) < n / 8 && Math.abs(cj - f.j0) < n / 8) return false;
+    const di = ci - f.i0, dj = cj - f.j0;
+    for (const key of ['dx', 'dz', 'vx', 'vz', 'py']) {
+      const src = f[key], dst = new Float32Array(n * n);
+      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const si = i + di, sj = j + dj; if (si >= 0 && sj >= 0 && si < n && sj < n) dst[j * n + i] = src[sj * n + si]; }
+      f[key] = dst;
+    }
+    f.i0 = ci; f.j0 = cj; return true;
+  }
+  // A mover pushes nearby cells outward from its centre and a little along its motion; the strongest push wins.
+  function bendStamp(f, x, y, z, r, mx = 0, mz = 0, strength = 1) {
+    const n = f.n, c = f.cell;
+    for (let j = Math.floor((z - r) / c) - f.j0; j <= Math.floor((z + r) / c) - f.j0; j++) for (let i = Math.floor((x - r) / c) - f.i0; i <= Math.floor((x + r) / c) - f.i0; i++) {
+      if (i < 0 || j < 0 || i >= n || j >= n) continue;
+      const cx = (f.i0 + i + 0.5) * c, cz = (f.j0 + j + 0.5) * c, ex = cx - x, ez = cz - z, d = Math.hypot(ex, ez);
+      if (d > r) continue;
+      const fall = 1 - (d / r) * (d / r), fb = (f.i0 + i) * 2.39 + (f.j0 + j) * 1.71;   // right under the mover: a stable per-cell direction
+      const rx = d > 0.03 ? ex / d : Math.cos(fb), rz = d > 0.03 ? ez / d : Math.sin(fb);
+      let wx = rx + mx * 0.5, wz = rz + mz * 0.5; const wl = Math.hypot(wx, wz) || 1; wx = wx / wl * strength * fall; wz = wz / wl * strength * fall;
+      const k = j * n + i, cur = Math.hypot(f.dx[k], f.dz[k]);
+      if (Math.hypot(wx, wz) > cur) { f.dx[k] += (wx - f.dx[k]) * 0.7; f.dz[k] += (wz - f.dz[k]) * 0.7; f.vx[k] *= 0.5; f.vz[k] *= 0.5; f.py[k] = y; }
+      f.live = true;
+    }
+  }
+  // Springs back with a little overshoot (an underdamped mass-spring-damper per cell). Returns the largest displacement.
+  function bendStep(f, dt) {
+    if (!f.live) return 0;
+    const K = CONFIG.bend.k, D = CONFIG.bend.c, h = Math.min(dt, 1 / 30); let mx = 0;
+    for (let k = 0; k < f.dx.length; k++) {
+      f.vx[k] += (-K * f.dx[k] - D * f.vx[k]) * h; f.vz[k] += (-K * f.dz[k] - D * f.vz[k]) * h;
+      f.dx[k] = clamp(f.dx[k] + f.vx[k] * h, -1, 1); f.dz[k] = clamp(f.dz[k] + f.vz[k] * h, -1, 1);
+      const m = Math.abs(f.dx[k]) + Math.abs(f.dz[k]); if (m > mx) mx = m;
+    }
+    if (mx < 1e-3) { f.live = false; f.dx.fill(0); f.dz.fill(0); f.vx.fill(0); f.vz.fill(0); }
+    return mx;
+  }
+  function bendEncode(f, out) { for (let k = 0; k < f.dx.length; k++) { out[k * 4] = Math.round(127.5 + f.dx[k] * 127); out[k * 4 + 1] = Math.round(127.5 + f.dz[k] * 127); out[k * 4 + 2] = Math.round(clamp(f.py[k] / 4, 0, 1) * 255); out[k * 4 + 3] = 255; } return out; }
+  function bendAt(f, x, z) { const i = Math.floor(x / f.cell) - f.i0, j = Math.floor(z / f.cell) - f.j0; if (i < 0 || j < 0 || i >= f.n || j >= f.n) return [0, 0, 0]; const k = j * f.n + i; return [f.dx[k], f.dz[k], f.py[k]]; }
+  // The shader's bend, in JS: rotate a point about a pivot, toward the push, curling more toward the part's tip.
+  // Rotation keeps every point's distance to the pivot, so leaves fold and never stretch.
+  function bendPoint(pos, pivot, len, stiff, d, py) {
+    const rel = py - pivot[1], gate = smooth(-0.35, -0.08, rel) * (1 - smooth(len, len + 0.3, rel));
+    const dx = d[0] * stiff * gate, dz = d[1] * stiff * gate, m = Math.hypot(dx, dz);
+    if (m < 0.02) return pos.slice();
+    const k = [dz / m, 0, -dx / m], off = [pos[0] - pivot[0], pos[1] - pivot[1], pos[2] - pivot[2]], t = clamp(Math.hypot(...off) / len, 0, 1);
+    const a = m * CONFIG.bend.maxAngle * (0.35 + 0.65 * t), c = Math.cos(a), sn = Math.sin(a), kv = cross(k, off), kd = dot(k, off) * (1 - c);
+    return [pivot[0] + off[0] * c + kv[0] * sn + k[0] * kd, pivot[1] + off[1] * c + kv[1] * sn + k[1] * kd, pivot[2] + off[2] * c + kv[2] * sn + k[2] * kd];
   }
 
   // ---- paint: a sparse field of cells (key "i,j" -> 0..1) ----
@@ -216,7 +273,12 @@ const FlowerCore = (() => {
   const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
   const norm = a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
   function atlasUV(rect, s, t) { const A = CONFIG.atlas; return [(rect[0] + s * rect[2]) / A.size, 1 - (rect[1] + t * rect[3]) / A.size]; }
-  function makeBuffer() { return { pos: [], uv: [], motion: [], bloom: [], idx: [] }; }
+  // Every vertex carries its hierarchy (Pivot Painter style): the plant's root and height, its part's pivot and length,
+  // and how much each level yields. The shader rotates the part about its pivot, then the plant about its root.
+  const RIGID = { root: [0, 0, 0, 1], pivot: [0, 0, 0, 1], stiff: [0, 0] };
+  function makeBuffer() { return { pos: [], uv: [], motion: [], bloom: [], root: [], pivot: [], stiff: [], idx: [], cur: RIGID }; }
+  function part(b, root, H, stemStiff, pivot, len, partStiff) { b.cur = { root: [root[0], root[1], root[2], H], pivot: [pivot[0], pivot[1], pivot[2], Math.max(0.01, len)], stiff: [stemStiff, partStiff] }; }
+  const packed = b => ({ pos: new Float32Array(b.pos), uv: new Float32Array(b.uv), motion: new Float32Array(b.motion), bloom: new Float32Array(b.bloom), root: new Float32Array(b.root), pivot: new Float32Array(b.pivot), stiff: new Float32Array(b.stiff), idx: new Uint32Array(b.idx) });
   const vcount = b => b.pos.length / 3;
   // A strip along a spine. map(u, side) -> [s, t] inside rect. sway(u) -> motion weight.
   function strip(b, spine, side, halfW, rect, map, sway, flo, bloom) {
@@ -225,7 +287,7 @@ const FlowerCore = (() => {
       const u = i / (n - 1), sd = typeof side === 'function' ? side(u) : side;
       for (const sg of [-1, 1]) {
         const p = add(spine[i], scale(sd, sg * halfW));
-        b.pos.push(p[0], p[1], p[2]); b.uv.push(...atlasUV(rect, ...map(u, sg))); b.motion.push(sway(u), flo); b.bloom.push(bloom);
+        b.pos.push(p[0], p[1], p[2]); b.uv.push(...atlasUV(rect, ...map(u, sg))); b.motion.push(sway(u), flo); b.bloom.push(bloom); b.root.push(...b.cur.root); b.pivot.push(...b.cur.pivot); b.stiff.push(...b.cur.stiff);
       }
     }
     for (let i = 0; i < n - 1; i++) { const a = base + 2 * i; b.idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
@@ -234,7 +296,7 @@ const FlowerCore = (() => {
     const base = vcount(b);
     for (const [s, t] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
       const p = add(c, add(scale(ua, (s * 2 - 1) * r), scale(va, (1 - t * 2) * r)));
-      b.pos.push(p[0], p[1], p[2]); b.uv.push(...atlasUV(rect, s, t)); b.motion.push(sway, flo); b.bloom.push(bloom);
+      b.pos.push(p[0], p[1], p[2]); b.uv.push(...atlasUV(rect, s, t)); b.motion.push(sway, flo); b.bloom.push(bloom); b.root.push(...b.cur.root); b.pivot.push(...b.cur.pivot); b.stiff.push(...b.cur.stiff);
     }
     b.idx.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
   }
@@ -256,7 +318,7 @@ const FlowerCore = (() => {
       const s = i / G, t = j / G, a = (s * 2 - 1), e = (1 - t * 2), d2 = a * a + e * e, ang = Math.atan2(e, a);
       const off = cup * R * d2 + wob * R * Math.sin(ang * 3 + ph) * Math.sqrt(d2);
       const p = add(add(c, add(scale(ua, a * R * sq), scale(va, e * R / sq))), scale(n, off));
-      b.pos.push(p[0], p[1], p[2]); b.uv.push(...atlasUV(rect, s, t)); b.motion.push(sway, 0); b.bloom.push(bloom);
+      b.pos.push(p[0], p[1], p[2]); b.uv.push(...atlasUV(rect, s, t)); b.motion.push(sway, 0); b.bloom.push(bloom); b.root.push(...b.cur.root); b.pivot.push(...b.cur.pivot); b.stiff.push(...b.cur.stiff);
     }
     for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) { const k = base + j * (G + 1) + i; b.idx.push(k, k + G + 1, k + 1, k + 1, k + G + 1, k + G + 2); }
   }
@@ -277,30 +339,33 @@ const FlowerCore = (() => {
     if (p.kind === 'flower' || p.kind === 'bud') {
       const N = 10, spine = [];
       for (let i = 0; i <= N; i++) spine.push(stemPoint(p, i / N));
-      const sw = u => Math.pow(u, 1.4);
+      const sw = u => Math.pow(u, 1.4), R = [p.x, 0, p.z], stemS = p.kind === 'flower' ? 0.06 : 0.4;   // a giant stem barely yields; a bud's does
+      part(b, R, p.h, stemS, R, p.h, 0);
       for (const a of [p.rot, p.rot + Math.PI / 2]) strip(b, spine, [Math.cos(a), 0, Math.sin(a)], p.stemW, A.stem, (u, sg) => [(sg + 1) / 2, 1 - u], sw, 0, bloom);
-      for (const lf of p.leaves) leafStrip(b, spine[Math.round(lf.u * N)], lf, sw(lf.u), bloom);
+      for (const lf of p.leaves) { const base = spine[Math.round(lf.u * N)]; part(b, R, p.h, stemS, base, lf.len, 1); leafStrip(b, base, lf, sw(lf.u), bloom); }
       const n = norm([Math.cos(p.az) * Math.cos(p.el), Math.sin(p.el), Math.sin(p.az) * Math.cos(p.el)]);
+      part(b, R, p.h, stemS, spine[N], p.headR, 0.12);
       head(b, add(spine[N], scale(n, 0.02)), n, p.headR, p.kind === 'flower' ? A.bloom : A.pinwheel, p, 1, bloom);
     } else if (p.kind === 'tuft' || p.kind === 'reeds') {
       const k = p.blades, thin = p.kind === 'reeds' ? 0.55 : 1, wild = p.wild ?? 0.5;
       for (let i = 0; i < k; i++) {
         const az = p.az + i / k * 6.283 + Math.sin(i * 5.1 + p.x) * wild, f = 0.65 + 0.35 * Math.sin(i * 2.3 + p.x) * (0.5 + wild);
-        blade(b, p.x + Math.cos(az) * 0.05, p.z + Math.sin(az) * 0.05, az, p.h * (0.3 + 0.25 * wild) * f, p.h * f, (0.1 * thin + 0.04 * f) * Math.sqrt(p.h), A.grass, 0, bloom, 0.5 + wild * Math.sin(i * 3.7), p.y0 || 0);
+        const bx = p.x + Math.cos(az) * 0.05, bz = p.z + Math.sin(az) * 0.05; part(b, [bx, p.y0 || 0, bz], p.h * f, 0, [bx, p.y0 || 0, bz], p.h * f, 1);
+        blade(b, bx, bz, az, p.h * (0.3 + 0.25 * wild) * f, p.h * f, (0.1 * thin + 0.04 * f) * Math.sqrt(p.h), A.grass, 0, bloom, 0.5 + wild * Math.sin(i * 3.7), p.y0 || 0);
       }
     } else if (p.kind === 'weed') {
       // underwater weed: long ribbons rising from the bed, swaying a lot
-      for (let i = 0; i < p.blades; i++) { const az = p.az + i * 2.1; blade(b, p.x + Math.cos(az) * 0.08, p.z + Math.sin(az) * 0.08, az, p.h * 0.5, p.h * (0.75 + 0.25 * Math.sin(i * 1.9)), 0.07 + 0.03 * Math.sin(i), i % 2 ? A.frond : A.grass, 0, bloom, 1.2, p.y0); }
+      for (let i = 0; i < p.blades; i++) { const az = p.az + i * 2.1, wb = [p.x + Math.cos(az) * 0.08, p.y0, p.z + Math.sin(az) * 0.08]; part(b, wb, p.h, 0, wb, p.h, 1); blade(b, p.x + Math.cos(az) * 0.08, p.z + Math.sin(az) * 0.08, az, p.h * 0.5, p.h * (0.75 + 0.25 * Math.sin(i * 1.9)), 0.07 + 0.03 * Math.sin(i), i % 2 ? A.frond : A.grass, 0, bloom, 1.2, p.y0); }
     } else if (p.kind === 'plume') {
       // the plate's tulip/feather plumes: several curling tongues fanning up from one base
       for (let i = 0; i < p.n; i++) {
         const az = p.az + (i - (p.n - 1) / 2) * 0.6, lean = p.h * (0.25 + 0.25 * Math.abs(i - (p.n - 1) / 2)) * (0.6 + p.wild), M = 9, spine = [];
         for (let k = 0; k <= M; k++) { const u = k / M, curl = Math.sin(u * 2.6 + p.ph + i) * 0.15 * p.wild * p.h; spine.push([p.x + Math.cos(az) * (lean * u * u + curl), p.h * (0.95 + 0.1 * Math.sin(i * 3)) * u, p.z + Math.sin(az) * (lean * u * u + curl)]); }
-        const side = [-Math.sin(az + 0.6), 0, Math.cos(az + 0.6)];
+        const side = [-Math.sin(az + 0.6), 0, Math.cos(az + 0.6)]; part(b, spine[0], p.h, 0, spine[0], p.h, 0.7);
         strip(b, spine, side, p.w * (0.8 + 0.3 * Math.sin(i * 2.1)), A.plume, (u, sg) => [(sg + 1) / 2, 1 - u], u => Math.pow(u, 1.3), 0, bloom);
       }
     } else if (p.kind === 'fronds') {
-      for (const lf of p.leaves) leafStrip(b, [p.x, 0.02, p.z], lf, 0.05, bloom);
+      for (const lf of p.leaves) { part(b, [p.x, 0, p.z], lf.len, 0, [p.x, 0.02, p.z], lf.len, 1); leafStrip(b, [p.x, 0.02, p.z], lf, 0.05, bloom); }
     } else if (p.kind === 'lily') {
       head(b, [p.x, 0.02, p.z], [0, 1, 0], p.rad, A.lily, { sq: p.sq, cup: -0.08, wob: 0.05, ph: p.rot }, 0.15, bloom);
       for (let i = vcount(b) - 36; i < vcount(b); i++) b.motion[i * 2 + 1] = 1; // lily pads float
@@ -333,8 +398,8 @@ const FlowerCore = (() => {
   // Merge a chunk's plants into one buffer; ranges[i] = [firstVertex, vertexCount] for per-plant bloom updates.
   function chunkGeometry(chunk, bloomOf = () => CONFIG.world.startBloom, lod = 0) {
     const b = makeBuffer(), ranges = [];
-    for (const p of chunk.plants) { const v0 = vcount(b); (lod ? buildPlantFar : buildPlant)(b, p, bloomOf(p)); ranges.push([v0, vcount(b) - v0]); }
-    return { pos: new Float32Array(b.pos), uv: new Float32Array(b.uv), motion: new Float32Array(b.motion), bloom: new Float32Array(b.bloom), idx: new Uint32Array(b.idx), ranges };
+    for (const p of chunk.plants) { const v0 = vcount(b); b.cur = RIGID; (lod ? buildPlantFar : buildPlant)(b, p, bloomOf(p)); ranges.push([v0, vcount(b) - v0]); }
+    return { ...packed(b), ranges };
   }
   // ---- the bug: a small beetle that walks, climbs stems, walks on flower heads and drifts back down ----
   const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -448,7 +513,7 @@ const FlowerCore = (() => {
     const b = makeBuffer(), A = CONFIG.atlas;
     head(b, [0, 0, 0.02], [0, 1, 0], 0.06, A.pinwheel, { sq: 1.25, cup: -0.7, wob: 0.04, ph: 2 }, 0, 2);
     head(b, [0, 0, 0.02], [0, -1, 0], 0.058, A.shell, { sq: 1.25, cup: -0.5 }, 0, 2);
-    return { pos: new Float32Array(b.pos), uv: new Float32Array(b.uv), motion: new Float32Array(b.motion), bloom: new Float32Array(b.bloom), idx: new Uint32Array(b.idx) };
+    return packed(b);
   }
   // ---- creatures: company, never a threat ----
   // A koi glides and wanders; it turns toward deeper water before the shallows, and darts when a ripple reaches it.
@@ -497,12 +562,12 @@ const FlowerCore = (() => {
     for (const sd of [-1, 1]) head(b, [sd * 0.026, 0.014, 0.08], norm([sd, 0.7, 0.6]), 0.028, A.pinwheel, { cup: -0.8, ph: sd }, 0, 2);   // big eyes
     const sp = []; for (let i = 0; i <= 10; i++) { const u = i / 10; sp.push([0, -0.004 - 0.02 * u * u, -0.02 - 0.46 * u]); }
     for (const sd of [[1, 0, 0], [0, 1, 0]]) strip(b, sp, sd, 0.013, A.stem, (u, sg) => [(sg + 1) / 2, 1 - u], () => 0, 0, 2);   // long abdomen
-    return { pos: new Float32Array(b.pos), uv: new Float32Array(b.uv), motion: new Float32Array(b.motion), bloom: new Float32Array(b.bloom), idx: new Uint32Array(b.idx) };
+    return packed(b);
   }
   function wingGeometry() {
     const b = makeBuffer(), A = CONFIG.atlas;
     strip(b, [[0, 0, 0], [0.1, 0.004, 0], [0.2, 0.006, -0.004], [0.3, 0.004, -0.012]], [0, 0, 1], 0.045, A.wing, (u, sg) => [u, (sg + 1) / 2], () => 0, 0, 2);
-    return { pos: new Float32Array(b.pos), uv: new Float32Array(b.uv), motion: new Float32Array(b.motion), bloom: new Float32Array(b.bloom), idx: new Uint32Array(b.idx) };
+    return packed(b);
   }
   // The nymph (the dragonfly's real water stage): big-eyed head, thorax with wing pads, a segmented abdomen. Legs are separate.
   function nymphBody() {
@@ -512,7 +577,7 @@ const FlowerCore = (() => {
     head(b, [0, 0.012, 0.055], [0, 1, 0], 0.045, A.shell, { sq: 1.1, cup: -0.55, ph: 3 }, 0, 2);                            // thorax
     for (const sd of [-1, 1]) strip(b, [[sd * 0.012, 0.035, 0.05], [sd * 0.03, 0.038, -0.01], [sd * 0.04, 0.036, -0.07]], [0, 1, 0], 0.014, A.leaf, (u, sg) => [u, (sg + 1) / 2], () => 0, 0, 2);   // wing pads
     for (let k = 0; k < 5; k++) head(b, [0, 0.006, -0.015 - k * 0.042], [0, 1, 0], 0.043 * (1 - k * 0.13), A.shell, { sq: 0.82, cup: -0.5, ph: k }, 0, 2);   // abdomen
-    return { pos: new Float32Array(b.pos), uv: new Float32Array(b.uv), motion: new Float32Array(b.motion), bloom: new Float32Array(b.bloom), idx: new Uint32Array(b.idx) };
+    return packed(b);
   }
   // tail spine: a travelling wave, stronger toward the tip and when swimming fast
   function tailSpine(phase, effort, n = 10) { const pts = []; for (let i = 0; i <= n; i++) { const u = i / n; pts.push([Math.sin(phase - u * 4.2) * (0.012 + 0.05 * effort) * u * 1.4, 0, -0.05 - u * 0.24]); } return pts; }
@@ -526,12 +591,12 @@ const FlowerCore = (() => {
       const pts = []; for (let i = 0; i <= 6; i++) { const u = i / 6; pts.push([sg * (0.012 + 0.035 * u), 0.06 + 0.055 * u - 0.015 * u * u * u, 0.115 + 0.07 * u - 0.03 * u * u * u]); }
       strip(b, pts, [0, 0, 1], 0.004, A.stem, (u, s) => [(s + 1) / 2, 1 - u], () => 0, 0, 2);
     }
-    return { pos: new Float32Array(b.pos), uv: new Float32Array(b.uv), motion: new Float32Array(b.motion), bloom: new Float32Array(b.bloom), idx: new Uint32Array(b.idx) };
+    return packed(b);
   }
   function legGeometry() {
     const b = makeBuffer(), A = CONFIG.atlas;
     strip(b, [[0, 0, 0], [0.045, 0.03, 0], [0.085, -0.035, 0], [0.095, -0.045, 0]], [0, 0, 1], 0.006, A.stem, (u, s) => [(s + 1) / 2, 1 - u], () => 0, 0, 2);
-    return { pos: new Float32Array(b.pos), uv: new Float32Array(b.uv), motion: new Float32Array(b.motion), bloom: new Float32Array(b.bloom), idx: new Uint32Array(b.idx) };
+    return packed(b);
   }
 
 
@@ -572,7 +637,7 @@ const FlowerCore = (() => {
   const midiHz = m => 440 * Math.pow(2, (m - 69) / 12);
 
   setPalette('coral');
-  return { CONFIG, setStyle, setPalette, obstacleRadius, avoid, pondDepth, orbitDir, stepTadpole, findNear, tadpoleBody, nymphBody, tailSpine, stepKoi, stepMoth, stepFly, dragonflyBody, wingGeometry, cellKey, paintBrush, paintAt, packPaint, unpackPaint, mod, clamp, rng, hash, pondValue, fieldValue, isWater, zoneAt, breeze, rippleField, addRipple, generateChunk, chunkGeometry, overheadCamera, stemPoint, headFrame, headPoint, findStem, newBug, stepBug, bugPose, bugSway, bugGeometry, legGeometry, seedReached,
+  return { CONFIG, makeBendField, bendRecenter, bendStamp, bendStep, bendEncode, bendAt, bendPoint, setStyle, setPalette, obstacleRadius, avoid, pondDepth, orbitDir, stepTadpole, findNear, tadpoleBody, nymphBody, tailSpine, stepKoi, stepMoth, stepFly, dragonflyBody, wingGeometry, cellKey, paintBrush, paintAt, packPaint, unpackPaint, mod, clamp, rng, hash, pondValue, fieldValue, isWater, zoneAt, breeze, rippleField, addRipple, generateChunk, chunkGeometry, overheadCamera, stemPoint, headFrame, headPoint, findStem, newBug, stepBug, bugPose, bugSway, bugGeometry, legGeometry, seedReached,
            MODES, scalePcs, romanChord, rankInterval, nearestPitch, seedNote, voicePad, midiHz };
 })();
 </script>
@@ -724,7 +789,7 @@ const FlowerCore = (() => {
   const shared = {
     uTime: { value: 0 }, uRip: { value: ripUniform() },
     uFogNear: { value: CFG.camera.fogNear }, uFogFar: { value: CFG.camera.fogFar }, uFog: { value: v3(P.sky) },
-    uPaint: { value: null }, uPaintO: { value: new T.Vector3(0, 0, 1) }, uPush: { value: new T.Vector4(0, -99, 0, 0) },
+    uPaint: { value: null }, uPaintO: { value: new T.Vector3(0, 0, 1) }, uBend: { value: null }, uBendO: { value: new T.Vector3(0, 0, 1) },
     uSkPaper: { value: v3(CFG.paint.sketch.paper) }, uSkInk: { value: v3(CFG.paint.sketch.ink) }, uSkWater: { value: v3(CFG.paint.sketch.water) },
   };
   const FIELD_GLSL = `
@@ -749,21 +814,32 @@ const FlowerCore = (() => {
     }`;
   const plantMat = new T.ShaderMaterial({
     side: T.DoubleSide,
-    uniforms: { ...shared, uNearFade: { value: CFG.camera.nearFade.third }, uMap: { value: atlas }, uInk: { value: v3(P.ink) }, uInkFaded: { value: v3(P.inkFaded) }, uPaper: { value: v3(P.paper) }, uPaperFaded: { value: v3(P.paperFaded) } },
+    uniforms: { ...shared, uBendAmt: { value: 1 }, uNearFade: { value: CFG.camera.nearFade.third }, uMap: { value: atlas }, uInk: { value: v3(P.ink) }, uInkFaded: { value: v3(P.inkFaded) }, uPaper: { value: v3(P.paper) }, uPaperFaded: { value: v3(P.paperFaded) } },
     vertexShader: `${FIELD_GLSL}
-      attribute vec2 aMotion; attribute float aBloom;
-      uniform float uFogNear, uFogFar; uniform sampler2D uPaint; uniform vec3 uPaintO; uniform vec4 uPush;
+      attribute vec2 aMotion; attribute float aBloom; attribute vec4 aRoot; attribute vec4 aPivot; attribute vec2 aStiff;
+      uniform float uFogNear, uFogFar, uBendAmt; uniform sampler2D uPaint, uBend; uniform vec3 uPaintO, uBendO;
+      // bend field sample: xy = push direction*amount, z = pusher height (0 outside the field)
+      vec3 bendAt(vec2 p) { vec2 uv = (p - uBendO.xy) / uBendO.z; if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return vec3(0.0); vec4 t = texture2D(uBend, uv); return vec3(t.r * 2.0 - 1.0, t.g * 2.0 - 1.0, t.b * 4.0); }
+      // rotate about a pivot, toward the push, curling more toward the tip (length-preserving: no stretching)
+      vec3 bendPart(vec3 pos, vec3 pivot, float len, float stiff, vec3 b) {
+        float rel = b.z - pivot.y, gate = smoothstep(-0.35, -0.08, rel) * (1.0 - smoothstep(len, len + 0.3, rel));
+        vec2 d = b.xy * stiff * gate * uBendAmt; float m = length(d);
+        if (m < 0.02) return pos;
+        vec3 k = vec3(d.y, 0.0, -d.x) / m, off = pos - pivot; float t = clamp(length(off) / len, 0.0, 1.0);
+        float a = m * ${f(CFG.bend.maxAngle)} * (0.35 + 0.65 * t), c = cos(a), s = sin(a);
+        return pivot + off * c + cross(k, off) * s + k * dot(k, off) * (1.0 - c);
+      }
       varying vec2 vUv; varying float vBloom; varying float vFog; varying float vCam; varying float vPaint;
       void main() {
         vec4 w = modelMatrix * vec4(position, 1.0);
+        // hierarchy: the part folds about its own pivot, then the whole plant leans about its root
+        w.xyz = bendPart(w.xyz, aPivot.xyz, aPivot.w, aStiff.y, bendAt(aPivot.xz));
+        w.xyz = bendPart(w.xyz, aRoot.xyz, aRoot.w, aStiff.x, bendAt(aRoot.xz));
         float s = aMotion.x, fl = aMotion.y;
         vPaint = texture2D(uPaint, (w.xz - uPaintO.xy) / uPaintO.z).r;
         vec3 r = ripples(w.xz);
         w.xz += breeze(w.xz, uTime) * s + r.xy * s;
-        // you brush soft plants aside: leaves and blades near your body bend away (bases stay rooted)
-        vec2 pe = w.xz - uPush.xz; float pd = length(pe) + 1e-4;
-        float pf = exp(-pd * pd / (uPush.w * uPush.w * 0.55)) * (1.0 - smoothstep(uPush.w * 0.6, uPush.w * 2.2, abs(w.y - uPush.y))) * clamp(s * 2.5, 0.0, 1.0);
-        w.xz += pe / pd * pf * uPush.w * 0.75;
+
         w.y += r.z * (fl + s * 0.4) + fl * 0.012 * sin(uTime * 0.9 + w.x * 1.7 + w.z);
         vec4 mv = viewMatrix * w; gl_Position = projectionMatrix * mv;
         vUv = uv; vBloom = aBloom; vFog = smoothstep(uFogNear, uFogFar, -mv.z); vCam = -mv.z;
@@ -924,6 +1000,7 @@ const FlowerCore = (() => {
     geo.setAttribute('uv', new T.BufferAttribute(g.uv, 2));
     geo.setAttribute('aMotion', new T.BufferAttribute(g.motion, 2));
     const bl = new T.BufferAttribute(g.bloom, 1); bl.setUsage(T.DynamicDrawUsage); geo.setAttribute('aBloom', bl);
+    if (g.root) { geo.setAttribute('aRoot', new T.BufferAttribute(g.root, 4)); geo.setAttribute('aPivot', new T.BufferAttribute(g.pivot, 4)); geo.setAttribute('aStiff', new T.BufferAttribute(g.stiff, 2)); }
     geo.setIndex(new T.BufferAttribute(g.idx, 1));
     geo.computeBoundingSphere();
     const m = new T.Mesh(geo, plantMat); m.frustumCulled = true; return m;
@@ -937,7 +1014,7 @@ const FlowerCore = (() => {
   // The player is a small beetle. `player` is its state (see FlowerCore.stepBug); the mesh is a body plus six stepping legs.
   const player = Object.assign(C.newBug(2, 2, 0.6), { form: 'bug', pitch: 0.05, bob: 0, inWater: false, moving: 0, waterClock: 0 });
   // the bug shares the plant shader and its live uniforms, but never dissolves near the camera
-  const bugMat = new T.ShaderMaterial({ side: T.DoubleSide, uniforms: { ...plantMat.uniforms, uNearFade: { value: 0 } }, vertexShader: plantMat.vertexShader, fragmentShader: plantMat.fragmentShader });
+  const bugMat = new T.ShaderMaterial({ side: T.DoubleSide, uniforms: { ...plantMat.uniforms, uNearFade: { value: 0 }, uBendAmt: { value: 0 } }, vertexShader: plantMat.vertexShader, fragmentShader: plantMat.fragmentShader });
   const playerMesh = new T.Group(), bodyMesh = meshFrom(C.bugGeometry()), legGeo = meshFrom(C.legGeometry()).geometry, legs = [];
   bodyMesh.material = bugMat; bodyMesh.frustumCulled = false; playerMesh.add(bodyMesh);
   for (const sd of [-1, 1]) for (const [k, z] of [[0, 0.045], [1, 0], [2, -0.05]].map(([k, z]) => [k, z])) {
@@ -1191,6 +1268,24 @@ const FlowerCore = (() => {
     windGeo.attributes.position.needsUpdate = true; windGeo.attributes.aA.needsUpdate = true;
   }
 
+  // ---------- bending: movers stamp a spring-damper field; plants rotate about their pivots to get out of the way ----------
+  const bendField = C.makeBendField(), BN = CFG.bend.n, bendData = new Uint8Array(BN * BN * 4).fill(128), bendTex = new T.DataTexture(bendData, BN, BN, T.RGBAFormat, T.UnsignedByteType);
+  bendTex.magFilter = bendTex.minFilter = T.LinearFilter; bendTex.needsUpdate = true; shared.uBend.value = bendTex;
+  const lastMover = { x: 0, z: 0 }, lastCam = new T.Vector3();
+  function stepBend(dt) {
+    const BD = CFG.bend, f = bendField, [x, y, z] = state.drawPos;
+    if (C.bendRecenter(f, x, z)) shared.uBendO.value.set(f.i0 * f.cell, f.j0 * f.cell, f.n * f.cell);
+    if (window.__flower?.noBend) { C.bendStep(f, 10); C.bendEncode(f, bendData); bendTex.needsUpdate = true; return; }
+    let mx = x - lastMover.x, mz = z - lastMover.z; const ml = Math.hypot(mx, mz); if (ml > 1e-4) { mx /= ml; mz /= ml; } else { mx = mz = 0; } lastMover.x = x; lastMover.z = z;
+    if (player.form === 'bug' && (player.mode === 'ground' || player.mode === 'fall')) C.bendStamp(f, x, y, z, BD.beetle, mx, mz, 1);
+    else if (player.form === 'tadpole') C.bendStamp(f, x, y, z, BD.tadpole, mx, mz, 0.9);
+    else if (player.form === 'dragonfly' && y < 2.5) C.bendStamp(f, x, 0, z, 0.5 + (2.5 - y) * 0.35, mx, mz, (1 - y / 2.5) * 0.85);   // downwash flattens grass below
+    // the camera is a body too: plants lean away rather than poke through the lens
+    if (state.view !== 'high') { const cp = camera.position, cdx = cp.x - lastCam.x, cdz = cp.z - lastCam.z, cl = Math.hypot(cdx, cdz) || 1; C.bendStamp(f, cp.x, cp.y, cp.z, BD.camera, cdx / cl, cdz / cl, 0.85); lastCam.copy(cp); }
+    for (const m of moths) if (m.on) C.bendStamp(f, m.x, m.y, m.z, BD.moth, 0, 0, 0.35);
+    if (C.bendStep(f, dt) > 0 || f.live) { C.bendEncode(f, bendData); bendTex.needsUpdate = true; }
+  }
+
   function ripple(big, x, z, amp) {
     const k = C.addRipple(ripples, big, x, z, state.t, amp);
     shared.uRip.value[k].set(x, z, state.t, amp);
@@ -1415,8 +1510,7 @@ const FlowerCore = (() => {
     playerMesh.visible = player.form === 'bug' && state.view !== 'first'; tadMesh.visible = player.form === 'tadpole' && CFG.forms.water !== 'nymph' && state.view !== 'first'; nymphMesh.visible = player.form === 'tadpole' && CFG.forms.water === 'nymph' && state.view !== 'first'; wformEl.hidden = player.form !== 'tadpole'; flyMesh.visible = player.form === 'dragonfly' && state.view !== 'first';
     playerMesh.scale.setScalar(state.view === 'high' ? 4 : 1); tadMesh.scale.setScalar(state.view === 'high' ? 4 : 1); nymphMesh.scale.setScalar(state.view === 'high' ? 4 : 1); flyMesh.scale.setScalar(state.view === 'high' ? 4 : 1); // stay findable from above
     updateSpots(dt);
-    const pr = window.__flower?.noPush ? 0 : player.form === 'dragonfly' ? 0.55 : player.form === 'tadpole' ? 0.3 : (player.mode === 'ground' || player.mode === 'fall') ? CFG.player.push : 0;
-    shared.uPush.value.set(state.drawPos[0], state.drawPos[1], state.drawPos[2], pr);
+    stepBend(dt);
     stepWind(dt); updateCreatures(dt);
     if (player.moving > 0.3) { state.walkClock = (state.walkClock || 0) + dt; if (state.walkClock > 0.25) { brush(player.x, player.z, PT.walkRadius, PT.walkRate * state.walkClock, PT.walkCap); state.walkClock = 0; } }
     updateChunks(); updateSeeds(dt); recenterPaint(false); stepPaint(dt); stepSky(dt);
@@ -1522,7 +1616,7 @@ const FlowerCore = (() => {
     say('wander. some seeds rest high in the flowers.', 4500);
   });
 
-  window.__flower = { koiList, moths, becomeDragonfly, earnedFly, setWaterForm, shared, collected, updateSpots, earned, toggleMap, paint, brush, updateChunks, state, player, chunks, ripples, pulse, toggleView, nextLook, nextColors, collected, renderer }; // for tests and tinkering
+  window.__flower = { bendField, koiList, moths, becomeDragonfly, earnedFly, setWaterForm, shared, collected, updateSpots, earned, toggleMap, paint, brush, updateChunks, state, player, chunks, ripples, pulse, toggleView, nextLook, nextColors, collected, renderer }; // for tests and tinkering
   const resumed = load();
   if (!resumed) (function spawn() { for (let r = 0; r < 200; r += 0.5) for (let a = 0; a < 6.28; a += 0.3) { const x = 2 + Math.cos(a) * r, z = 2 + Math.sin(a) * r; if (C.zoneAt(x, z) === 'meadow' && C.pondValue(x, z) < W.pondThreshold - 0.4) { player.x = x; player.z = z; return; } } })();
   if (!resumed) { brush(player.x, player.z, PT.startRadius, 1, 1); for (const k of washing) { shown.set(k, paint.get(k)); } washing.clear(); }
