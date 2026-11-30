@@ -47,6 +47,9 @@
 
 <!-- three.js r158 (MIT, vendor/three.LICENSE). Self-hosted; scripts/build.mjs inlines it for the one-file build. -->
 <script src="vendor/three.min.js"></script>
+<!-- The jam band (leftbrain847/sound): Tone.js 15.1.22 (MIT) and its engine; samples are embedded at build time. -->
+<script src="vendor/tone.js"></script>
+<script src="vendor/jamband/engine.js"></script>
 
 <!-- Pure, testable core: world generation, geometry, breeze/ripple field, music theory. No DOM, no WebGL. -->
 <script id="flower-core">
@@ -100,6 +103,9 @@ const FlowerCore = (() => {
     // Notes sound the instant a seed is touched: no beat grid, no percussion. Timbres are placeholders.
     // Sound MVP (from the jam band: key + mode, Roman-numeral progressions, guide-tone chord-tone melody, voice-leading).
     // Each ecosystem has its own mode; nothing is on a grid; no percussion. Each form has its own voice.
+    // The band: the jam band's Tycho engine, driven by the game. Slow; mode by place; section and energy by what you do.
+    band: { genre: 'tycho', key: 2, barsPerChord: 4, colorize: true, drums: false, bpm: 66, bpmFlying: 76, maxEnergy: 4, settle: 3,
+            presets: { major: 'I vi IV V', mixolydian: 'I VII IV I', dorian: 'i IV i VII' } },
     sound: {
       zoneModes: { meadow: 'major', field: 'mixolydian', shore: 'dorian', pond: 'dorian' },
       progressions: { major: ['I', 'vi', 'IV', 'V', 'I', 'iii', 'IV', 'ii'], mixolydian: ['I', 'VII', 'IV', 'I', 'v', 'IV'], dorian: ['i', 'IV', 'i', 'VII', 'v', 'IV'] },
@@ -672,11 +678,20 @@ const FlowerCore = (() => {
   function motifToChord(motif, chord, rg) {
     return motif.map(n => { let best = null; for (const pc of chord.pcs) { const p = nearestPitch(pc, rg, n); if (best == null || Math.abs(p - n) < Math.abs(best - n)) best = p; } return best; });
   }
+  // What the world is doing -> the band's settings (mode by place; section and energy by what you do; slow tempo).
+  function bandSettings(w) {
+    const B = CONFIG.band, mode = modeForZone(w.zone);
+    const section = w.under ? 'breakdown' : w.resting ? 'intro' : (w.paint > 0.6 || (w.form === 'dragonfly' && w.altitude > 4)) ? 'chorus' : 'verse';
+    let energy = w.under || w.resting ? 1 : 2 + (w.paint > 0.5 ? 1 : 0) + (w.speed > 2.5 ? 1 : 0);
+    energy = clamp(energy, 1, B.maxEnergy);
+    return { genre: B.genre, key: B.key, mode, progMode: 'preset', presetRoman: B.presets[mode], barsPerChord: B.barsPerChord, colorize: B.colorize,
+             section, energy, bpm: w.form === 'dragonfly' && w.speed > 2.5 ? B.bpmFlying : B.bpm, countIn: false, metroOn: false };
+  }
   // Unhurried timing: a gap somewhere in [a, b], never on a grid.
   const gapIn = ([a, b], r) => a + (b - a) * (0.5 * r() + 0.5 * r());
 
   setPalette('coral');
-  return { CONFIG, modeForZone, progressionFor, nextArpNote, motifToChord, gapIn, makeBendField, bendRecenter, bendStamp, bendStep, bendEncode, bendAt, bendPoint, setStyle, setPalette, obstacleRadius, avoid, pondDepth, orbitDir, stepTadpole, findNear, tadpoleBody, nymphBody, tailSpine, stepKoi, stepMoth, nextBlossom, HEAD_VERTS, stepFly, dragonflyBody, wingGeometry, cellKey, paintBrush, paintAt, packPaint, unpackPaint, mod, clamp, rng, hash, pondValue, fieldValue, isWater, zoneAt, breeze, rippleField, addRipple, generateChunk, chunkGeometry, overheadCamera, stemPoint, headFrame, headPoint, findStem, newBug, stepBug, bugPose, bugSway, bugGeometry, legGeometry, seedReached,
+  return { CONFIG, bandSettings, modeForZone, progressionFor, nextArpNote, motifToChord, gapIn, makeBendField, bendRecenter, bendStamp, bendStep, bendEncode, bendAt, bendPoint, setStyle, setPalette, obstacleRadius, avoid, pondDepth, orbitDir, stepTadpole, findNear, tadpoleBody, nymphBody, tailSpine, stepKoi, stepMoth, nextBlossom, HEAD_VERTS, stepFly, dragonflyBody, wingGeometry, cellKey, paintBrush, paintAt, packPaint, unpackPaint, mod, clamp, rng, hash, pondValue, fieldValue, isWater, zoneAt, breeze, rippleField, addRipple, generateChunk, chunkGeometry, overheadCamera, stemPoint, headFrame, headPoint, findStem, newBug, stepBug, bugPose, bugSway, bugGeometry, legGeometry, seedReached,
            MODES, scalePcs, romanChord, rankInterval, nearestPitch, seedNote, voicePad, midiHz };
 })();
 </script>
@@ -1598,7 +1613,7 @@ const FlowerCore = (() => {
     updateSpots(dt);
     stepBend(dt);
     stepWind(dt); updateCreatures(dt);
-    audio.tick(dt, { zone: C.zoneAt(player.x, player.z), form: player.form, moving: player.moving > 0.3 || (player.form === 'dragonfly' && player.speed > 0.6), speed: player.speed || 0, under: camera.position.y < -0.01, paint: shownAt(player.x, player.z) });
+    audio.tick(dt, { zone: C.zoneAt(player.x, player.z), form: player.form, moving: player.moving > 0.3 || (player.form === 'dragonfly' && player.speed > 0.6), speed: player.speed || 0, under: camera.position.y < -0.01, paint: shownAt(player.x, player.z), altitude: player.form === 'dragonfly' ? player.y : 0 });
     if (player.moving > 0.3) { state.walkClock = (state.walkClock || 0) + dt; if (state.walkClock > 0.25) { brush(player.x, player.z, PT.walkRadius, PT.walkRate * state.walkClock, PT.walkCap); state.walkClock = 0; } }
     updateChunks(); updateSeeds(dt); recenterPaint(false); stepPaint(dt); stepSky(dt);
     state.saveClock = (state.saveClock || 0) + dt; if (state.dirty && state.saveClock > PT.saveEvery) { state.saveClock = 0; save(); }
@@ -1667,87 +1682,63 @@ const FlowerCore = (() => {
   // Pad + bass drone voice-lead through the zone's mode; clean arpeggio plucks and your remembered motif drift in at
   // unhurried, irregular times; each form has its own voice; underwater everything is muffled; rest and it swells.
   const audio = (() => {
-    const M = CFG.music, SD = CFG.sound, G = SD.gains, r = Math.random;
-    let ac = null, master = null, send = null, verb = null, lp = null, padBus = null, bassOsc = null, breath = null, breathGain = null;
-    let padVoices = [], padNotes = null, prog = C.progressionFor('major'), progMode = 'major', chordIdx = 0, prevNote = null, prevArp = null, muted = false;
-    let chord = C.romanChord(prog[0], M.keyPc, progMode), wantMode = 'major', arpAt = 0, motifAt = 0, chordAt = 0, motif = [], still = 0, form = 'bug';
-    function impulse(secs) {   // a soft, dark room made from decaying noise
-      const n = Math.round(ac.sampleRate * secs), buf = ac.createBuffer(2, n, ac.sampleRate);
-      for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); let lpv = 0; for (let i = 0; i < n; i++) { lpv += ((Math.random() * 2 - 1) - lpv) * 0.35; d[i] = lpv * Math.pow(1 - i / n, 2.4); } }
-      return buf;
-    }
-    function start() {
-      const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return false;
-      ac = new AC(); master = ac.createGain(); master.gain.value = 0.9;
-      lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 18000; lp.Q.value = 0.3;
-      const comp = ac.createDynamicsCompressor(); master.connect(lp); lp.connect(comp); comp.connect(ac.destination);
-      verb = ac.createConvolver(); verb.buffer = impulse(SD.reverbSecs); const vg = ac.createGain(); vg.gain.value = G.reverb; verb.connect(vg); vg.connect(master);
-      const delay = ac.createDelay(2), fb = ac.createGain(), dl = ac.createBiquadFilter();
-      delay.delayTime.value = M.delay; fb.gain.value = M.feedback; dl.type = 'lowpass'; dl.frequency.value = 2400;
-      delay.connect(dl); dl.connect(fb); fb.connect(delay); dl.connect(master); send = delay;
-      padBus = ac.createGain(); padBus.gain.value = 0; padBus.gain.setTargetAtTime(G.pad, ac.currentTime, 3);
-      const pf = ac.createBiquadFilter(); pf.type = 'lowpass'; pf.frequency.value = 850; pf.connect(padBus); padBus.connect(master); padBus.connect(verb);
-      const lfo = ac.createOscillator(), lg = ac.createGain(); lfo.frequency.value = 0.06; lg.gain.value = G.pad * 0.35; lfo.connect(lg); lg.connect(padBus.gain); lfo.start();
-      padNotes = C.voicePad(null, chord, M.padRange, M.padVoices);
-      padVoices = padNotes.map(n => [-6, 6].map(cents => { const o = ac.createOscillator(); o.type = 'triangle'; o.frequency.value = C.midiHz(n); o.detune.value = cents; const g = ac.createGain(); g.gain.value = 0.5; o.connect(g); g.connect(pf); o.start(); return o; }));
-      // bass drone: a soft sine on the chord root
-      bassOsc = ac.createOscillator(); bassOsc.type = 'sine'; bassOsc.frequency.value = C.midiHz(C.nearestPitch(chord.root, SD.bassRange, 43));
-      const bg = ac.createGain(); bg.gain.value = 0; bg.gain.setTargetAtTime(G.bass, ac.currentTime, 4); bassOsc.connect(bg); bg.connect(master); bassOsc.start();
-      // the dragonfly's breath: filtered noise, swelling with speed
-      const nb = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate), nd = nb.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
-      breath = ac.createBufferSource(); breath.buffer = nb; breath.loop = true; const bf = ac.createBiquadFilter(); bf.type = 'bandpass'; bf.frequency.value = 900; bf.Q.value = 0.7;
-      breathGain = ac.createGain(); breathGain.gain.value = 0; breath.connect(bf); bf.connect(breathGain); breathGain.connect(master); breathGain.connect(verb); breath.start();
-      chordAt = ac.currentTime + 8; arpAt = ac.currentTime + 3; motifAt = ac.currentTime + C.gapIn(SD.motifEvery, r);
-      return true;
-    }
-    function nextChord() {
-      if (wantMode !== progMode) { progMode = wantMode; prog = C.progressionFor(progMode); chordIdx = -1; }   // a new place: its own mode, from its first chord
-      chordIdx = (chordIdx + 1) % prog.length; chord = C.romanChord(prog[chordIdx], M.keyPc, progMode);
-      padNotes = C.voicePad(padNotes, chord, M.padRange, M.padVoices);
-      padNotes.forEach((n, i) => padVoices[i].forEach(o => o.frequency.setTargetAtTime(C.midiHz(n), ac.currentTime, 2.5)));
-      bassOsc.frequency.setTargetAtTime(C.midiHz(C.nearestPitch(chord.root, SD.bassRange, 43)), ac.currentTime, 3);
+    // The jam band plays the bed (Tycho: pads, keys, clean guitars, bass, arps), slow and steered by the game.
+    // On top, in the band's current chord: seed bells, blossom chimes, a ripple's low bell, and your remembered melody.
+    const M = CFG.music, SD = CFG.sound, BD = CFG.band, G = SD.gains, r = Math.random;
+    let ac = null, master = null, send = null, verb = null, lpf = null, eng = null, muted = false, ready = false;
+    let chord = C.romanChord('I', M.keyPc, 'major'), prevNote = null, motif = [], motifAt = 0, still = 0, form = 'bug';
+    let pendingKey = '', pendingSince = 0, appliedKey = '';
+    const toChord = c => ({ root: c.root, iv: [...new Set(c.iv.map(x => C.mod(x, 12)))], pcs: [...new Set(c.iv.map(x => C.mod(c.root + x, 12)))] });
+    function impulse(secs) { const n = Math.round(ac.sampleRate * secs), buf = ac.createBuffer(2, n, ac.sampleRate); for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); let v = 0; for (let i = 0; i < n; i++) { v += ((Math.random() * 2 - 1) - v) * 0.35; d[i] = v * Math.pow(1 - i / n, 2.4); } } return buf; }
+    async function start() {
+      if (!window.Tone || !window.SOUND) return false;
+      try {
+        await Tone.start();
+        ac = Tone.getContext().rawContext;
+        lpf = new Tone.Filter(18000, 'lowpass'); Tone.getDestination().chain(lpf);   // underwater muffle, for everything
+        master = ac.createGain(); master.gain.value = 0.9; Tone.connect(master, Tone.getDestination());
+        verb = ac.createConvolver(); verb.buffer = impulse(SD.reverbSecs); const vg = ac.createGain(); vg.gain.value = G.reverb; verb.connect(vg); vg.connect(master);
+        const delay = ac.createDelay(2), fb = ac.createGain(), dl = ac.createBiquadFilter(); delay.delayTime.value = M.delay; fb.gain.value = M.feedback; dl.type = 'lowpass'; dl.frequency.value = 2400;
+        delay.connect(dl); dl.connect(fb); fb.connect(delay); dl.connect(master); send = delay;
+        if (!BD.drums) SOUND.generators.drums = () => ({ events: [] });   // no percussion (flip CONFIG.band.drums to bring the kit back)
+        SOUND.mixer.build();
+        await SOUND.instruments.build(BD.genre);
+        eng = SOUND.engine.create(C.bandSettings({ zone: 'meadow', form: 'bug', resting: true, paint: 0, speed: 0 }));
+        SOUND.transport.init(eng, { onBar(plan) { if (plan.chord) chord = toChord(plan.chord); }, onBeat() {}, onStop() {} });
+        await SOUND.instruments.ensure(BD.genre);
+        SOUND.transport.play(); ready = true;
+        motifAt = ac.currentTime + C.gapIn(SD.motifEvery, r);
+        return true;
+      } catch (e) { console.warn('band could not start', e); return false; }
     }
     function voice(note, gain, decay, kind, at = 0) {
       if (!ac) return; const t0 = ac.currentTime + at, f0 = C.midiHz(note), env = ac.createGain();
-      const attack = kind === 'pluck' ? 0.006 : 0.04;
-      env.gain.setValueAtTime(0.0001, t0); env.gain.exponentialRampToValueAtTime(gain, t0 + attack); env.gain.exponentialRampToValueAtTime(0.0001, t0 + decay);
-      const tone = ac.createBiquadFilter(); tone.type = 'lowpass'; tone.frequency.value = kind === 'pluck' ? 2600 : 6000; tone.connect(env);
-      env.connect(master); env.connect(verb); if (kind !== 'pluck') env.connect(send);
-      const partials = kind === 'pluck' ? [[1, 1, 'triangle'], [2, 0.22, 'sine'], [3, 0.08, 'sine']] : kind === 'glass' ? [[1, 1, 'sine'], [2.76, 0.12, 'sine'], [5.4, 0.04, 'sine']] : [[1, 1, 'sine'], [2, 0.18, 'sine'], [3.01, 0.06, 'sine']];
-      for (const [m, g, type] of partials) { const o = ac.createOscillator(), og = ac.createGain(); o.type = type; o.frequency.value = f0 * m; og.gain.value = g; o.connect(og); og.connect(tone); o.start(t0); o.stop(t0 + decay + 0.1); }
+      env.gain.setValueAtTime(0.0001, t0); env.gain.exponentialRampToValueAtTime(gain, t0 + 0.04); env.gain.exponentialRampToValueAtTime(0.0001, t0 + decay);
+      env.connect(master); env.connect(verb); env.connect(send);
+      const partials = kind === 'glass' ? [[1, 1], [2.76, 0.12], [5.4, 0.04]] : [[1, 1], [2, 0.18], [3.01, 0.06]];
+      for (const [m, g] of partials) { const o = ac.createOscillator(), og = ac.createGain(); o.frequency.value = f0 * m; og.gain.value = g; o.connect(og); og.connect(env); o.start(t0); o.stop(t0 + decay + 0.1); }
     }
-    const formVoice = () => form === 'tadpole' ? 'glass' : 'pluck';
-    // called every frame with what the world is doing; schedules nothing on a grid
+    // every frame: steer the band (changes settle for a few seconds first, and land on the next bar)
     function tick(dt, w) {
-      if (!ac) return; const now = ac.currentTime;
-      wantMode = C.modeForZone(w.zone); form = w.form;
-      if (now >= chordAt) { nextChord(); chordAt = now + M.chordSecsMin + r() * (M.chordSecsMax - M.chordSecsMin) * (wantMode !== progMode ? 0.4 : 1); }
+      if (!ready) return; const now = ac.currentTime; form = w.form;
       still = w.moving ? 0 : still + dt;
-      const resting = still > SD.restAfter;
-      padBus.gain.setTargetAtTime(G.pad * (resting ? 1.7 : 1) * (form === 'dragonfly' ? 1.2 : 1), now, 2.5);
-      lp.frequency.setTargetAtTime(w.under ? SD.underwaterHz : 18000, now, 0.25);
-      breathGain.gain.setTargetAtTime(form === 'dragonfly' ? G.breath * Math.min(1, 0.25 + w.speed / 4) : 0, now, 0.6);
-      if (now >= arpAt) {   // more notes where the world is painted, fewer when you rest, higher when you fly
-        const life = 0.35 + 0.65 * w.paint, rg = form === 'dragonfly' ? [SD.arpRange[0] + 7, SD.arpRange[1] + 7] : form === 'tadpole' ? [SD.arpRange[0] - 5, SD.arpRange[1] - 5] : SD.arpRange;
-        if (r() < life) { prevArp = C.nextArpNote(chord, prevArp, rg, r); voice(prevArp, G.arp * (0.6 + 0.4 * life), form === 'tadpole' ? 3.5 : 2.2, formVoice()); }
-        arpAt = now + C.gapIn(resting ? SD.arpGapStill : SD.arpGap, r);
-      }
-      if (now >= motifAt && motif.length >= 3) {   // your melody, remembered: replayed softly, rubato, fitted to the chord
-        let at = 0; C.motifToChord(motif, chord, M.leadRange).forEach(n => { voice(n, G.motif, 3, 'bell', at); at += 0.45 + r() * 0.5; });
-        motifAt = now + C.gapIn(SD.motifEvery, r);
-      }
+      const want = C.bandSettings({ ...w, resting: still > SD.restAfter, altitude: w.altitude || 0 }), key = JSON.stringify(want);
+      if (key !== pendingKey) { pendingKey = key; pendingSince = now; }
+      else if (key !== appliedKey && now - pendingSince > BD.settle) { SOUND.engine.queue(eng, want); appliedKey = key; }
+      lpf.frequency.rampTo(w.under ? SD.underwaterHz : 18000, 0.25);
+      if (now >= motifAt && motif.length >= 3) { let at = 0; C.motifToChord(motif, chord, M.leadRange).forEach(n => { voice(n, G.motif, 3, 'bell', at); at += 0.5 + r() * 0.6; }); motifAt = now + C.gapIn(SD.motifEvery, r); }
     }
     function seed(h) { prevNote = C.seedNote(chord, prevNote, h, r, M.leadRange); voice(prevNote, M.noteGain, M.noteDecay, form === 'tadpole' ? 'glass' : 'bell'); motif.push(prevNote); if (motif.length > SD.motifLen) motif.shift(); }
     function pulse() { voice(C.nearestPitch(chord.root, [M.leadRange[0] - 12, M.leadRange[0] + 6], M.leadRange[0] - 6), M.pulseGain, 4.5, 'bell'); }
-    function chime() { voice(C.nearestPitch(chord.pcs[0], [M.leadRange[1] - 10, M.leadRange[1]], M.leadRange[1] - 4), M.pulseGain * 0.8, 3.5, 'bell'); }   // a quiet high note as a blossom fills
-    function toggle() { if (!ac) return muted; muted = !muted; master.gain.setTargetAtTime(muted ? 0 : 0.9, ac.currentTime, 0.3); return muted; }
-    const info = () => ({ mode: progMode, chord: chord.numeral, motif: motif.slice(), running: !!ac });
+    function chime() { voice(C.nearestPitch(chord.pcs[0], [M.leadRange[1] - 10, M.leadRange[1]], M.leadRange[1] - 4), M.pulseGain * 0.8, 3.5, 'bell'); }
+    function toggle() { if (!ready) return muted; muted = !muted; Tone.getDestination().mute = muted; return muted; }
+    const info = () => ({ running: ready, settings: eng && eng.applied ? { mode: eng.applied.mode, section: eng.applied.section, energy: eng.applied.energy, bpm: eng.applied.bpm, prog: eng.applied.presetRoman } : null, chord: chord.pcs, motif: motif.slice() });
     return { start, tick, seed, pulse, chime, toggle, info };
   })();
 
   beginEl.addEventListener('click', () => {
     state.started = true; beginEl.classList.add('gone'); viewEl.hidden = false; lookEl.hidden = false; mapBtn.hidden = false; lookEl.textContent = 'look: ' + CFG.style; colorsEl.hidden = false; colorsEl.textContent = 'colors: ' + CFG.colors;
-    if (audio.start()) muteEl.hidden = false;
+    audio.start().then(ok => { if (ok) muteEl.hidden = false; });
     say('wander. some seeds rest high in the flowers.', 4500);
   });
 
@@ -1762,5 +1753,6 @@ const FlowerCore = (() => {
   requestAnimationFrame(frame);
 })();
 </script>
+<script type="application/json" id="sound-samples" data-vendor="vendor/jamband/samples.json"></script>
 </body>
 </html>

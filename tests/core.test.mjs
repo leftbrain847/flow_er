@@ -512,3 +512,19 @@ test('overhead camera hinges on you: it always looks straight at you, at any til
     assert.ok(Math.abs(Math.hypot(c.pos[0] - 5, c.pos[1], c.pos[2] + 3) - C.CONFIG.camera.high.radius) < 1e-9, 'orbits at a fixed radius');
   }
 });
+
+// ---- the band, driven by the game ----
+test('the band is slow, takes its mode from the place, and its section and energy from what you do', () => {
+  const B = C.CONFIG.band, base = { zone: 'meadow', form: 'bug', moving: true, resting: false, paint: 0.2, speed: 1, under: false, altitude: 0 };
+  const s = C.bandSettings(base);
+  assert.equal(s.genre, 'tycho'); assert.equal(s.key, 2); assert.equal(s.barsPerChord, 4); assert.equal(s.colorize, true); assert.equal(s.countIn, false); assert.equal(s.metroOn, false);
+  assert.ok(s.bpm <= 70, 'slow'); assert.equal(s.mode, 'major'); assert.equal(s.presetRoman, 'I vi IV V'); assert.equal(s.section, 'verse');
+  assert.equal(C.bandSettings({ ...base, zone: 'field' }).mode, 'mixolydian');
+  assert.equal(C.bandSettings({ ...base, zone: 'pond' }).mode, 'dorian');
+  assert.equal(C.bandSettings({ ...base, resting: true }).section, 'intro');
+  assert.equal(C.bandSettings({ ...base, under: true }).section, 'breakdown');
+  assert.equal(C.bandSettings({ ...base, paint: 0.9 }).section, 'chorus');
+  assert.equal(C.bandSettings({ ...base, form: 'dragonfly', altitude: 10, speed: 4 }).bpm, B.bpmFlying);
+  for (const w of [base, { ...base, paint: 1, speed: 5 }, { ...base, under: true }]) { const e = C.bandSettings(w).energy; assert.ok(e >= 1 && e <= B.maxEnergy, 'calm energy'); }
+  assert.equal(B.drums, false, 'no percussion by default');
+});

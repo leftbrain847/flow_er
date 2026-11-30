@@ -30,17 +30,20 @@ node --test
 Needs Node 20+ and nothing to install. This runs the game's pure core headless: world zones, chunk generation, geometry, plate scale, the breeze/ripple field, bloom, and the key/mode music logic. It also checks that the one-file build is self-contained and still parses.
 
 ## Music
-The sound MVP builds on what worked in the jam band (`leftbrain847/sound`): a key and a mode, Roman-numeral progressions, a guide-tone chord-tone melody, and voice-leading. There's no percussion and no beat grid: every voice arrives at unhurried, irregular times.
-- **Each ecosystem has its mode** (in D): meadow major, fields mixolydian, ponds dorian. Walk into a new place and the next chord change moves into its mode.
-- **Layers:** a breathing pad and a soft bass drone voice-lead through the progression; clean arpeggio plucks drift in, more of them where the world is painted; seeds sing chord tones; **your melody is remembered** (the last 8 seed notes) and replayed softly every half minute or so, re-fitted to the current chord.
-- **Each form has its voice:** the beetle plucks; the tadpole is glassy and lower, and under water everything is muffled; the dragonfly adds a breath that swells with speed and plays higher.
-- **Rest:** stand still for a few seconds and the pad swells while the notes thin out.
-- **Space:** a soft convolution reverb plus an echo.
+The bed is J's jam band (`leftbrain847/sound`) playing **Tycho** in D with genre color and 4 bars per chord, driven by the game and kept slow:
+- **Tempo:** 66 BPM, easing to 76 only while the dragonfly flies fast.
+- **Mode by place:** meadow major (I vi IV V), fields mixolydian (I VII IV I), ponds dorian (i IV i VII).
+- **Section by what you do:** intro at the start or while you rest; verse as you wander; chorus in richly painted places or flying high; breakdown under water.
+- **Energy:** 1 to 4 with activity.
+- **Smooth changes:** each change waits about 3 s to settle and lands on the next bar.
+- **No drums by default** (`CONFIG.band.drums`).
 
-Tuning lives in `CONFIG.sound` and `CONFIG.music` in `index.html`.
+On top, in the band's current chord: seed bells (glassy for the tadpole), blossom chimes, a ripple's low bell, and your last 8 seed notes remembered and replayed softly now and then. Under water everything is muffled.
+
+Tuning lives in `CONFIG.band`, `CONFIG.sound` and `CONFIG.music` in `index.html`. Vendored files and their credits are in `vendor/jamband/CREDITS.md`.
 
 ## Credits
-three.js r158 (MIT), self-hosted in `vendor/` with its license.
+three.js r158 (MIT) and Tone.js 15.1.22 (MIT), self-hosted in `vendor/` with their licenses. Jam band samples: MusyngKite and FatBoy soundfonts (CC BY-SA 3.0, via gleitz/midi-js-soundfonts) and FluidR3 GM by Frank Wen (MIT); see `vendor/jamband/CREDITS.md`.
 
 ## Deployed
 - Live: (not yet)
