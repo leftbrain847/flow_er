@@ -30,7 +30,14 @@ node --test
 Needs Node 20+ and nothing to install. This runs the game's pure core headless: world zones, chunk generation, geometry, plate scale, the breeze/ripple field, bloom, and the key/mode music logic. It also checks that the one-file build is self-contained and still parses.
 
 ## Music
-Tuning lives in `CONFIG.music` in `index.html`. Key/mode handling is ported in miniature from the jam band (`leftbrain847/sound`): Roman-numeral chords inside a mode, guide-tone-first chord-tone melody, and `nearestPitch` stepwise motion. Seeds sound the instant you touch them, with no beat grid and no percussion. Chords change at irregular times. The current timbres are placeholders until the real music is decided.
+The sound MVP builds on what worked in the jam band (`leftbrain847/sound`): a key and a mode, Roman-numeral progressions, a guide-tone chord-tone melody, and voice-leading. There's no percussion and no beat grid: every voice arrives at unhurried, irregular times.
+- **Each ecosystem has its mode** (in D): meadow major, fields mixolydian, ponds dorian. Walk into a new place and the next chord change moves into its mode.
+- **Layers:** a breathing pad and a soft bass drone voice-lead through the progression; clean arpeggio plucks drift in, more of them where the world is painted; seeds sing chord tones; **your melody is remembered** (the last 8 seed notes) and replayed softly every half minute or so, re-fitted to the current chord.
+- **Each form has its voice:** the beetle plucks; the tadpole is glassy and lower, and under water everything is muffled; the dragonfly adds a breath that swells with speed and plays higher.
+- **Rest:** stand still for a few seconds and the pad swells while the notes thin out.
+- **Space:** a soft convolution reverb plus an echo.
+
+Tuning lives in `CONFIG.sound` and `CONFIG.music` in `index.html`.
 
 ## Credits
 three.js r158 (MIT), self-hosted in `vendor/` with its license.

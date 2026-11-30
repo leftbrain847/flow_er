@@ -34,15 +34,15 @@ A calm, open-world wanderer for phones. There's no timer, score or fail state. T
 1. Sketch-to-color painted world + map (progression)
 2. Hidden giants: rare huge plants and places (a hollow stem, a room-sized lily pad)
 3. Growth stages by bloom: bud → bloom → seeding
-4. Your melody remembers: the last ~8 notes loop softly as your motif; bloomed areas hum it back
+4. Your melody remembers: the last ~8 notes loop softly as your motif (MVP done: replayed every 22-40 s, fitted to the chord)
 5. Seed constellations that play phrases (any order still works)
-6. Ecosystems in different modes: meadow major, pond dorian, field mixolydian
+6. Ecosystems in different modes: meadow major, pond dorian, field mixolydian (MVP done)
 7. Ripple puzzles: crossing ripples open sleeping flowers; grass parts in a ripple's wake
 8. Echoing plants that ripple back
 9. Rest: stand still and the camera pulls back, the music swells, and a little blooms
 10. Gentle creatures: koi, moths that follow your trail (first pass done: moths circle you, koi glide and dart at ripples)
 11. Time of day blending through the color schemes
-12. Each form adds an instrument to the ensemble
+12. Each form adds an instrument to the ensemble (MVP done: pluck / glass + underwater muffle / breath)
 
 ## Build plan
 1. **Bug + climbing** (done, #3): bug replaces the flower; climb stems, walk on flower heads, drift down; seeds on heads reward climbing.

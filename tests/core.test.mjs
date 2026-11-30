@@ -475,3 +475,40 @@ test('the dragonfly gets height: a high ceiling, and the highest seeds are only 
   let high = 0; for (let cx = -4; cx <= 4; cx++) for (let cz = -4; cz <= 4; cz++) for (const s of C.generateChunk(cx, cz).seeds) if (s.sky && s.y > 14) { high++; assert.ok(s.y < C.CONFIG.dragonfly.maxY && !C.isWater(s.x, s.z)); }
   assert.ok(high > 5, `${high} very high seeds`);
 });
+
+// ---- sound MVP ----
+test('each ecosystem has its own mode, and its progression stays inside it', () => {
+  const S = C.CONFIG.sound, key = C.CONFIG.music.keyPc;
+  assert.equal(C.modeForZone('meadow'), 'major'); assert.equal(C.modeForZone('field'), 'mixolydian'); assert.equal(C.modeForZone('pond'), 'dorian');
+  for (const mode of ['major', 'mixolydian', 'dorian']) {
+    const scale = new Set(C.scalePcs(key, mode));
+    for (const n of C.progressionFor(mode)) for (const pc of C.romanChord(n, key, mode).pcs) assert.ok(scale.has(pc), `${mode} ${n}`);
+  }
+  assert.deepEqual([...C.romanChord('VII', 2, 'mixolydian').pcs], [0, 4, 7], 'D mixolydian VII is C major');
+  assert.deepEqual([...C.romanChord('i', 2, 'dorian').pcs], [2, 5, 9], 'D dorian i is D minor');
+});
+
+test('arpeggio plays only chord tones, in range, moving by small steps', () => {
+  const S = C.CONFIG.sound, r = C.rng(5), ch = C.romanChord('IV', 2, 'major'); let prev = null;
+  for (let i = 0; i < 300; i++) { const n = C.nextArpNote(ch, prev, S.arpRange, r); assert.ok(ch.pcs.includes(C.mod(n, 12)) && n >= S.arpRange[0] && n <= S.arpRange[1]); if (prev != null) assert.ok(Math.abs(n - prev) <= 12, `${prev}->${n}`); prev = n; }
+});
+
+test('your remembered melody is re-fitted to the current chord and keeps its shape', () => {
+  const motif = [62, 66, 69, 74, 71], ch = C.romanChord('vi', 2, 'major'), out = C.motifToChord(motif, ch, C.CONFIG.music.leadRange);
+  out.forEach(n => assert.ok(ch.pcs.includes(C.mod(n, 12))));
+  for (let i = 1; i < motif.length; i++) if (Math.abs(motif[i] - motif[i - 1]) >= 4) assert.equal(Math.sign(out[i] - out[i - 1]), Math.sign(motif[i] - motif[i - 1]), 'contour kept');
+});
+
+test('timing is unhurried and never on a grid', () => {
+  const r = C.rng(8), gaps = Array.from({ length: 400 }, () => C.gapIn([1.1, 3.2], r));
+  assert.ok(gaps.every(g => g >= 1.1 && g <= 3.2));
+  const distinct = new Set(gaps.map(g => g.toFixed(2))).size; assert.ok(distinct > 150, 'varied, not quantized');
+});
+
+test('overhead camera hinges on you: it always looks straight at you, at any tilt and heading', () => {
+  for (const tilt of [0, 0.4, 1]) for (const h of [0, 1.3, -2.7]) {
+    const c = C.overheadCamera(5, -3, h, tilt);
+    assert.deepEqual(c.look, [5, 0, -3]);
+    assert.ok(Math.abs(Math.hypot(c.pos[0] - 5, c.pos[1], c.pos[2] + 3) - C.CONFIG.camera.high.radius) < 1e-9, 'orbits at a fixed radius');
+  }
+});
