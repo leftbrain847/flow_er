@@ -15,6 +15,7 @@
   #view { top: calc(14px + env(safe-area-inset-top)); right: 14px; }
   #look { top: calc(14px + env(safe-area-inset-top)); left: 14px; }
   #colors { top: calc(62px + env(safe-area-inset-top)); left: 14px; }
+  #wform { top: calc(110px + env(safe-area-inset-top)); left: 14px; }
   #mapbtn { bottom: calc(14px + env(safe-area-inset-bottom)); left: 14px; }
   #map { position: fixed; inset: 0; z-index: 4; display: none; width: 100vw; height: 100vh; height: 100dvh; background: #f2eee5; touch-action: none; }
   #map.on { display: block; }
@@ -37,6 +38,7 @@
 <button id="view" class="pill" hidden>view: behind</button>
 <button id="look" class="pill" hidden>look: overgrown</button>
 <button id="colors" class="pill" hidden>colors: coral</button>
+<button id="wform" class="pill" hidden>be a nymph</button>
 <button id="mute" class="pill" hidden>sound on</button>
 <button id="mapbtn" class="pill" hidden>map</button>
 <canvas id="map" aria-label="Map of the painted world"></canvas><div id="maphint">the painted world · tap to return</div>
@@ -76,9 +78,10 @@ const FlowerCore = (() => {
     // Ponds have depth: the bed falls away from the shore (mirrored in the ground shader).
     water: { depth: 2.4, range: 0.55 },
     // The tadpole swims where the camera looks; the orbit camera turns all the way around and tilts nearly straight up/down.
-    tadpole: { speed: 0.85, accel: 2.5, minDepth: 0.3, surfaceGap: 0.07, bedGap: 0.09, orbitDist: 1.0, pitchMax: 1.53, look: 0.006 },
+    tadpole: { speed: 0.85, accel: 2.5, minDepth: 0.3, surfaceGap: 0.07, bedGap: 0.09, orbitDist: 0.72, pitchMax: 1.53, look: 0.006 },
     // Forms are earned: the tadpole after this many seeds; switch at frog-egg spots on shores (both ways).
-    forms: { tadpoleAt: 6, spotReach: 0.7, intoWater: 0.7 },
+    dragonfly: { cruise: 1.6, boost: 4.2, hover: 0.25, accel: 1.8, turn: 1.5, minY: 0.32, maxY: 30, pitchMax: 0.85, look: 0.005, wind: 2.2, reach: 0.6 },
+    forms: { dragonflyAt: 14, tadpoleAt: 6, spotReach: 0.7, intoWater: 0.7, water: 'tadpole' },   // water: 'tadpole' or 'nymph' (switch in game or ?water=)
     // The world starts as an ink sketch on paper; color washes in where you wake it. One field drives ground, plants, sky and map.
     paint: { cell: 2, texSize: 256, seedRadius: 8, seedAmount: 1, walkRadius: 2.6, walkRate: 0.6, walkCap: 0.4, startRadius: 6, ease: 1.4, saveEvery: 4,
              sketch: { paper: '#f2eee5', ink: '#5b6076', water: '#f6f3ec', sky: '#ece8df' } },
@@ -95,7 +98,7 @@ const FlowerCore = (() => {
     colors: 'coral',
     // Texture atlas regions in pixels on a 2048 canvas: [x, y, w, h].
     atlas: { size: 2048, bloom: [0, 0, 512, 512], pinwheel: [512, 0, 512, 512], lily: [1024, 0, 512, 512], plume: [1536, 0, 512, 512],
-             leaf: [0, 512, 1024, 384], frond: [1024, 512, 1024, 384], grass: [0, 896, 384, 1152], stem: [384, 896, 128, 1152], shell: [512, 896, 512, 512] },
+             leaf: [0, 512, 1024, 384], frond: [1024, 512, 1024, 384], grass: [0, 896, 384, 1152], stem: [384, 896, 128, 1152], shell: [512, 896, 512, 512], wing: [1024, 896, 1024, 320] },
     // Music: key/mode + chord-tone melody, ported in miniature from the jam band (leftbrain847/sound).
     // Notes sound the instant a seed is touched: no beat grid, no percussion. Timbres are placeholders.
     music: { keyPc: 2, mode: 'major', progression: ['I', 'vi', 'IV', 'ii', 'I', 'iii', 'IV', 'V'], chordSecsMin: 16, chordSecsMax: 30,
@@ -210,6 +213,8 @@ const FlowerCore = (() => {
     plants.forEach((p, i) => { if (p.kind === 'flower' && p.el > 0.6 && r() < CONFIG.seeds.onHeads) { const f = headFrame(p), q = add(f.c, scale(f.n, 0.12)); seeds.push({ id: `${cx},${cz}:h${i}`, x: q[0], y: q[1], z: q[2], ph: r() * 6.28, onHead: true }); } });
     // deep seeds: only something that swims can reach them
     for (let k = 0, made = 0; k < 24 && made < 2; k++) { const x = cx * C + r() * C, z = cz * C + r() * C, d = pondDepth(x, z); if (d > 0.9) { seeds.push({ id: `${cx},${cz}:d${made}`, x, z, y: -d * (0.45 + r() * 0.3), ph: r() * 6.28, deep: true }); made++; } }
+    // sky seeds: drifting high over the land, for something that flies
+    for (let k = 0, made = 0; k < 6 && made < 2; k++) { const x = cx * C + r() * C, z = cz * C + r() * C; if (!isWater(x, z)) { seeds.push({ id: `${cx},${cz}:a${made}`, x, z, y: 3 + r() * 6, ph: r() * 6.28, sky: true }); made++; } }
     return { cx, cz, plants, seeds, spots };
   }
 
@@ -453,6 +458,44 @@ const FlowerCore = (() => {
     head(b, [0, 0, 0.02], [0, -1, 0], 0.058, A.shell, { sq: 1.25, cup: -0.5 }, 0, 2);
     return { pos: new Float32Array(b.pos), uv: new Float32Array(b.uv), motion: new Float32Array(b.motion), bloom: new Float32Array(b.bloom), idx: new Uint32Array(b.idx) };
   }
+  // ---- the dragonfly: flies, rides the breeze, lands as the bug ----
+  // fwd > 0 speeds up toward boost, fwd < 0 slows to a hover; turn banks and turns; pitch (f.p) comes from the right thumb.
+  function stepFly(f, fwd, turn, dt, wind = [0, 0]) {
+    const D = CONFIG.dragonfly;
+    f.h -= turn * D.turn * dt; f.bank = (f.bank || 0) + (-turn * 0.6 - (f.bank || 0)) * Math.min(1, dt * 4);
+    f.p = clamp(f.p || 0, -D.pitchMax, D.pitchMax);
+    const target = fwd >= 0 ? D.cruise + fwd * (D.boost - D.cruise) : D.cruise + fwd * (D.cruise - D.hover);
+    f.speed = (f.speed ?? D.cruise) + (target - (f.speed ?? D.cruise)) * Math.min(1, dt * D.accel);
+    const dir = [Math.sin(f.h) * Math.cos(f.p), Math.sin(f.p), Math.cos(f.h) * Math.cos(f.p)];
+    f.x += (dir[0] * f.speed + wind[0] * D.wind) * dt; f.z += (dir[2] * f.speed + wind[1] * D.wind) * dt;
+    f.y = clamp(f.y + dir[1] * f.speed * dt, D.minY, D.maxY);
+    if (f.y <= D.minY + 1e-6 && fwd <= 0.05 && f.speed < D.cruise * 0.9 && !isWater(f.x, f.z)) return 'land';
+    return null;
+  }
+  function dragonflyBody() {
+    const b = makeBuffer(), A = CONFIG.atlas;
+    head(b, [0, 0, 0.02], [0, 1, 0], 0.042, A.shell, { sq: 1.25, cup: -0.6, ph: 5 }, 0, 2);                     // thorax
+    head(b, [0, 0.004, 0.075], norm([0, 0.6, 1]), 0.024, A.pinwheel, { cup: -0.4 }, 0, 2);                   // face
+    for (const sd of [-1, 1]) head(b, [sd * 0.026, 0.014, 0.08], norm([sd, 0.7, 0.6]), 0.028, A.pinwheel, { cup: -0.8, ph: sd }, 0, 2);   // big eyes
+    const sp = []; for (let i = 0; i <= 10; i++) { const u = i / 10; sp.push([0, -0.004 - 0.02 * u * u, -0.02 - 0.46 * u]); }
+    for (const sd of [[1, 0, 0], [0, 1, 0]]) strip(b, sp, sd, 0.013, A.stem, (u, sg) => [(sg + 1) / 2, 1 - u], () => 0, 0, 2);   // long abdomen
+    return { pos: new Float32Array(b.pos), uv: new Float32Array(b.uv), motion: new Float32Array(b.motion), bloom: new Float32Array(b.bloom), idx: new Uint32Array(b.idx) };
+  }
+  function wingGeometry() {
+    const b = makeBuffer(), A = CONFIG.atlas;
+    strip(b, [[0, 0, 0], [0.1, 0.004, 0], [0.2, 0.006, -0.004], [0.3, 0.004, -0.012]], [0, 0, 1], 0.045, A.wing, (u, sg) => [u, (sg + 1) / 2], () => 0, 0, 2);
+    return { pos: new Float32Array(b.pos), uv: new Float32Array(b.uv), motion: new Float32Array(b.motion), bloom: new Float32Array(b.bloom), idx: new Uint32Array(b.idx) };
+  }
+  // The nymph (the dragonfly's real water stage): big-eyed head, thorax with wing pads, a segmented abdomen. Legs are separate.
+  function nymphBody() {
+    const b = makeBuffer(), A = CONFIG.atlas;
+    head(b, [0, 0.01, 0.12], norm([0, 1, 0.5]), 0.038, A.pinwheel, { sq: 1.15, cup: -0.5 }, 0, 2);
+    for (const sd of [-1, 1]) head(b, [sd * 0.033, 0.022, 0.13], norm([sd, 0.8, 0.5]), 0.018, A.shell, { cup: -0.7 }, 0, 2);   // eyes
+    head(b, [0, 0.012, 0.055], [0, 1, 0], 0.045, A.shell, { sq: 1.1, cup: -0.55, ph: 3 }, 0, 2);                            // thorax
+    for (const sd of [-1, 1]) strip(b, [[sd * 0.012, 0.035, 0.05], [sd * 0.03, 0.038, -0.01], [sd * 0.04, 0.036, -0.07]], [0, 1, 0], 0.014, A.leaf, (u, sg) => [u, (sg + 1) / 2], () => 0, 0, 2);   // wing pads
+    for (let k = 0; k < 5; k++) head(b, [0, 0.006, -0.015 - k * 0.042], [0, 1, 0], 0.043 * (1 - k * 0.13), A.shell, { sq: 0.82, cup: -0.5, ph: k }, 0, 2);   // abdomen
+    return { pos: new Float32Array(b.pos), uv: new Float32Array(b.uv), motion: new Float32Array(b.motion), bloom: new Float32Array(b.bloom), idx: new Uint32Array(b.idx) };
+  }
   // tail spine: a travelling wave, stronger toward the tip and when swimming fast
   function tailSpine(phase, effort, n = 10) { const pts = []; for (let i = 0; i <= n; i++) { const u = i / n; pts.push([Math.sin(phase - u * 4.2) * (0.012 + 0.05 * effort) * u * 1.4, 0, -0.05 - u * 0.24]); } return pts; }
 
@@ -511,7 +554,7 @@ const FlowerCore = (() => {
   const midiHz = m => 440 * Math.pow(2, (m - 69) / 12);
 
   setPalette('coral');
-  return { CONFIG, setStyle, setPalette, obstacleRadius, avoid, pondDepth, orbitDir, stepTadpole, findNear, tadpoleBody, tailSpine, cellKey, paintBrush, paintAt, packPaint, unpackPaint, mod, clamp, rng, hash, pondValue, fieldValue, isWater, zoneAt, breeze, rippleField, addRipple, generateChunk, chunkGeometry, overheadCamera, stemPoint, headFrame, headPoint, findStem, newBug, stepBug, bugPose, bugSway, bugGeometry, legGeometry, seedReached,
+  return { CONFIG, setStyle, setPalette, obstacleRadius, avoid, pondDepth, orbitDir, stepTadpole, findNear, tadpoleBody, nymphBody, tailSpine, stepFly, dragonflyBody, wingGeometry, cellKey, paintBrush, paintAt, packPaint, unpackPaint, mod, clamp, rng, hash, pondValue, fieldValue, isWater, zoneAt, breeze, rippleField, addRipple, generateChunk, chunkGeometry, overheadCamera, stemPoint, headFrame, headPoint, findStem, newBug, stepBug, bugPose, bugSway, bugGeometry, legGeometry, seedReached,
            MODES, scalePcs, romanChord, rankInterval, nearestPitch, seedNote, voicePad, midiHz };
 })();
 </script>
@@ -520,9 +563,9 @@ const FlowerCore = (() => {
 (() => {
   const C = FlowerCore, CFG = C.CONFIG, P = CFG.palette, T = window.THREE;
   const qs = new URLSearchParams(location.search);
-  C.setStyle(qs.get('style') || CFG.style); C.setPalette(qs.get('colors') || CFG.colors);
+  C.setStyle(qs.get('style') || CFG.style); if (qs.get('water') === 'nymph') CFG.forms.water = 'nymph'; C.setPalette(qs.get('colors') || CFG.colors);
   const $ = id => document.getElementById(id);
-  const beginEl = $('begin'), mapBtn = $('mapbtn'), mapEl = $('map'), colorsEl = $('colors'), lookEl = $('look'), viewEl = $('view'), muteEl = $('mute'), stickEl = $('stick'), knobEl = $('knob'), msgEl = $('msg');
+  const beginEl = $('begin'), wformEl = $('wform'), mapBtn = $('mapbtn'), mapEl = $('map'), colorsEl = $('colors'), lookEl = $('look'), viewEl = $('view'), muteEl = $('mute'), stickEl = $('stick'), knobEl = $('knob'), msgEl = $('msg');
   const v3 = hex => { const n = parseInt(hex.slice(1), 16); return new T.Vector3(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255); };
 
   // ---------- renderer ----------
@@ -629,6 +672,17 @@ const FlowerCore = (() => {
       const band = []; for (let i = 0; i <= 24; i++) { const t = -1 + 2 * i / 24; band.push([cx + rx * 0.62 - 18 * (1 - t * t), cy + t * ry * 0.78]); } brush(band, 14);
       for (let k = 0; k < 5; k++) { const sx = cx - rx * (0.1 + 0.6 * rnd()), sy = cy + (rnd() < 0.5 ? -1 : 1) * ry * (0.3 + 0.3 * rnd()), r = 14 + rnd() * 10; g.fillStyle = paper; g.beginPath(); g.arc(sx, sy, r, 0, 6.2832); g.fill(); const c = []; for (let i = 0; i <= 20; i++) c.push([sx + Math.cos(i / 20 * 6.2832) * r, sy + Math.sin(i / 20 * 6.2832) * r]); brush(c, 6); }
       outline(pts, 11);
+    })();
+    // 9. dragonfly wing: long and narrow, a lattice of veins, a dark stigma near the tip
+    (function wing() {
+      const [x0, y0, w, h] = A.wing, cy = y0 + h / 2, L = w - 40, hw = u => (h / 2 - 20) * Math.pow(Math.sin(Math.PI * Math.min(1, 0.04 + u * 0.98)), 0.55) * (0.55 + 0.45 * Math.sin(Math.PI * u * 0.8 + 0.3));
+      const at = (u, v) => [x0 + 20 + u * L, cy + v * hw(u) - 18 * u * u];
+      const pts = []; for (let i = 0; i <= 80; i++) pts.push(at(i / 80, -1)); for (let i = 80; i >= 0; i--) pts.push(at(i / 80, 1));
+      fillShape(pts);
+      for (const v of [-0.75, -0.4, 0, 0.45]) { const line = []; for (let i = 0; i <= 50; i++) line.push(at(i / 50, v)); brush(line, v === -0.75 ? 9 : 5); }
+      for (let k = 1; k < 46; k++) { const u = k / 46 + (rnd() - 0.5) * 0.008; for (const [a, b] of [[-1, -0.75], [-0.75, -0.4], [-0.4, 0], [0, 0.45], [0.45, 1]]) brush([at(u, a), at(u + (rnd() - 0.5) * 0.01, b)], 3); }
+      const st = [at(0.86, -0.98), at(0.93, -0.98), at(0.93, -0.72), at(0.86, -0.72)]; g.fillStyle = ink; g.beginPath(); st.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.fill();
+      outline(pts, 9);
     })();
     // 7. stem ribbon: wobbly bands, ink | paper | ink line | paper | ink
     (function stem() {
@@ -885,6 +939,23 @@ const FlowerCore = (() => {
     C.tailSpine(phase, effort, TN).forEach(([x, y, z], i) => { const hw = 0.065 * (1 - 0.5 * i / TN); tailPos.set([x, y - hw, z, x, y + hw, z], i * 6); });
     tailGeo.attributes.position.needsUpdate = true;
   }
+  const nymphMesh = new T.Group(), nymphBody = meshFrom(C.nymphBody()), nymphLegs = [];
+  nymphBody.material = bugMat; nymphBody.frustumCulled = false; nymphMesh.add(nymphBody);
+  for (const sd of [-1, 1]) for (const [k, z] of [[0, 0.08], [1, 0.055], [2, 0.03]]) {
+    const leg = new T.Mesh(legGeo, bugMat); leg.frustumCulled = false; leg.position.set(sd * 0.03, 0.005, z); leg.scale.set(sd * 0.85, 0.85, 0.85);
+    leg.userData = { sd, k, base: (k - 1) * 0.6 * sd }; nymphMesh.add(leg); nymphLegs.push(leg);
+  }
+  nymphMesh.visible = false; scene.add(nymphMesh);
+  const flyMesh = new T.Group(), flyBody = meshFrom(C.dragonflyBody()), wingGeo = meshFrom(C.wingGeometry()).geometry, wings = [];
+  flyBody.material = bugMat; flyBody.frustumCulled = false; flyMesh.add(flyBody);
+  for (const sd of [-1, 1]) for (const [k, z] of [[0, 0.04], [1, 0.0]]) { const wgm = new T.Mesh(wingGeo, bugMat); wgm.frustumCulled = false; wgm.position.set(sd * 0.018, 0.035, z); wgm.scale.x = sd * (k ? 0.92 : 1); wgm.rotation.y = sd * (k ? -0.18 : 0.12); wgm.userData = { sd, k }; flyMesh.add(wgm); wings.push(wgm); }
+  flyMesh.visible = false; scene.add(flyMesh);
+  const earnedFly = () => collected.size >= CFG.forms.dragonflyAt;
+  function becomeDragonfly(x, y, z, h, msg) {
+    Object.assign(player, { form: 'dragonfly', x, y: Math.max(CFG.dragonfly.minY + 0.1, y), z, h, p: 0.25, speed: CFG.dragonfly.cruise * 0.7, bank: 0, mode: 'air' });
+    ripple(true, x, z, 0.6); say(msg, 4000); state.dirty = true; state.formCool = 2;
+  }
+  const waterMesh = () => CFG.forms.water === 'nymph' ? nymphMesh : tadMesh;
   // frog-egg spots on shores: where you change form (once earned)
   const MAXSPOTS = 16, spotPos = new Float32Array(MAXSPOTS * 3), spotGeo = new T.BufferGeometry(); spotGeo.setAttribute('position', new T.BufferAttribute(spotPos, 3));
   function spotTexture() {
@@ -964,13 +1035,15 @@ const FlowerCore = (() => {
   // remember across visits (this browser only; a missing or blocked store just starts fresh)
   const SAVE_KEY = 'flower.save.v1';
   function save() {
-    try { localStorage.setItem(SAVE_KEY, JSON.stringify({ v: 1, paint: C.packPaint(paint), collected: [...collected], at: [+player.x.toFixed(2), +player.z.toFixed(2), +player.h.toFixed(3)], form: player.form, y: +player.y.toFixed(3) })); state.dirty = false; } catch (e) { /* storage unavailable */ }
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify({ v: 1, paint: C.packPaint(paint), collected: [...collected], at: [+player.x.toFixed(2), +player.z.toFixed(2), +player.h.toFixed(3)], form: player.form, y: +player.y.toFixed(3), water: CFG.forms.water })); state.dirty = false; } catch (e) { /* storage unavailable */ }
   }
   function load() {
     try { const o = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); if (!o || o.v !== 1) return false;
       for (const [k, v] of C.unpackPaint(o.paint)) { paint.set(k, v); shown.set(k, v); }
       for (const id of o.collected || []) collected.add(String(id));
       if (Array.isArray(o.at) && o.at.every(Number.isFinite)) { player.x = o.at[0]; player.z = o.at[1]; player.h = o.at[2]; }
+      if (o.water === 'nymph' && !qs.get('water')) CFG.forms.water = 'nymph';
+      if (o.form === 'dragonfly') { player.form = 'dragonfly'; player.y = C.clamp(+o.y || 2, CFG.dragonfly.minY, CFG.dragonfly.maxY); player.p = 0; player.speed = CFG.dragonfly.cruise; player.bank = 0; player.mode = 'air'; }
       if (o.form === 'tadpole' && C.pondDepth(player.x, player.z) > CFG.tadpole.minDepth) { player.form = 'tadpole'; player.y = C.clamp(+o.y || -0.3, -C.pondDepth(player.x, player.z), -0.07); state.orbYaw = player.h; }
       return true; } catch (e) { return false; }
   }
@@ -995,6 +1068,8 @@ const FlowerCore = (() => {
       Object.assign(player, { form: 'tadpole', x: into[0], z: into[1], y: -0.35, vx: 0, vy: 0, vz: 0 });
       state.orbYaw = Math.atan2(into[0] - near.x, into[1] - near.z); state.orbPitch = -0.12; state.tadFwd = null; state.formCool = 2; state.leftSpot = false;
       ripple(true, near.x, near.z, 0.8); say(state.toldSwim ? 'into the water' : 'you hatch into the water · swim where you look', 4500); state.toldSwim = true; state.dirty = true;
+    } else if (player.form === 'tadpole' && state.leftSpot && nd < 1.8 && player.y > -0.7 && CFG.forms.water === 'nymph' && earnedFly()) {
+      state.leftSpot = false; becomeDragonfly(near.x, 0.9, near.z, Math.atan2(near.x - player.x, near.z - player.z), 'you climb a reed, split your skin, and fly');
     } else if (player.form === 'tadpole' && state.leftSpot && nd < 1.8 && player.y > -0.7) {
       const out = C.findNear(near.x, near.z, (x, z) => C.pondValue(x, z) < W.pondThreshold - 0.05);
       if (!out) return;
@@ -1071,9 +1146,9 @@ const FlowerCore = (() => {
     let n = 0;
     for (const ch of chunks.values()) {
       for (let i = ch.seeds.length - 1; i >= 0; i--) {
-        const s = ch.seeds[i], [bx, bz] = C.breeze(s.x, s.z, state.t), drift = s.onHead ? 1 : s.deep ? 0.3 : 2;
+        const s = ch.seeds[i], [bx, bz] = C.breeze(s.x, s.z, state.t), drift = s.onHead ? 1 : s.deep ? 0.3 : s.sky ? 4 : 2;
         const y = s.y + Math.sin(state.t * 0.8 + s.ph) * (s.onHead ? 0.02 : 0.04);
-        if (state.started && C.seedReached(player.x, player.z, s, undefined, player.y, y)) { ch.seeds.splice(i, 1); collected.add(s.id); collect(s, y); continue; }
+        if (state.started && (player.form === 'dragonfly' ? Math.hypot(player.x - s.x, player.y - y, player.z - s.z) < CFG.dragonfly.reach : C.seedReached(player.x, player.z, s, undefined, player.y, y))) { ch.seeds.splice(i, 1); collected.add(s.id); collect(s, y); continue; }
         if (n < MAXSEEDS) { seedPos.set([s.x + bx * drift, y, s.z + bz * drift], n * 3); n++; }
       }
     }
@@ -1083,9 +1158,10 @@ const FlowerCore = (() => {
   function collect(s, y) {
     ripple(true, s.x, s.z, 1);
     brush(s.x, s.z, PT.seedRadius, PT.seedAmount, 1);
-    audio.seed(s.deep ? Math.random() * 0.15 : s.onHead ? 0.85 + Math.random() * 0.15 : (y - CFG.seeds.minY) / (CFG.seeds.maxY - CFG.seeds.minY), 0);
+    audio.seed(s.sky ? 1 : s.deep ? Math.random() * 0.15 : s.onHead ? 0.85 + Math.random() * 0.15 : (y - CFG.seeds.minY) / (CFG.seeds.maxY - CFG.seeds.minY), 0);
     const n = collected.size;
     if (n === CFG.forms.tadpoleAt) { say('the water is calling · look for frog eggs along a shore', 6000); return; }
+    if (n === CFG.forms.dragonflyAt) { say('the air is calling · climb a flower and step off its edge', 6000); return; }
     if (n === 1) say('color returns where you wake it', 4500);
     else if (n % 12 === 0) say(['the meadow hums', 'everything leans toward you', 'the water carries your song'][(n / 12 - 1) % 3], 4500);
   }
@@ -1111,6 +1187,7 @@ const FlowerCore = (() => {
       input.fwd = d ? -dy / Math.max(d, 1) * mag : 0; input.turn = d ? dx / Math.max(d, 1) * mag : 0;
     } else if (e.pointerId === input.lookId) {
       const dx = e.clientX - input.lx, dy = e.clientY - input.ly; input.lx = e.clientX; input.ly = e.clientY; input.lookMoved += Math.abs(dx) + Math.abs(dy);
+      if (player.form === 'dragonfly' && state.view !== 'high') { player.h -= dx * CFG.dragonfly.look; player.p = C.clamp((player.p || 0) - dy * CFG.dragonfly.look, -CFG.dragonfly.pitchMax, CFG.dragonfly.pitchMax); return; }
       if (player.form === 'tadpole' && state.view !== 'high') { state.orbYaw -= dx * CFG.tadpole.look; state.orbPitch = C.clamp(state.orbPitch - dy * CFG.tadpole.look, -CFG.tadpole.pitchMax, CFG.tadpole.pitchMax); return; }
       player.h -= dx * CFG.player.lookTurn;
       if (state.view === 'high') state.tilt = C.clamp(state.tilt - dy * 0.004, 0, 1); // drag up: swing toward the horizon
@@ -1158,6 +1235,9 @@ const FlowerCore = (() => {
     applyPalette(); colorsEl.textContent = 'colors: ' + name;
   }
   colorsEl.addEventListener('click', nextColors);
+  // the water stage: tadpole or nymph (J is choosing; both are playable)
+  function setWaterForm(f) { CFG.forms.water = f === 'nymph' ? 'nymph' : 'tadpole'; wformEl.textContent = CFG.forms.water === 'nymph' ? 'be a tadpole' : 'be a nymph'; state.dirty = true; }
+  wformEl.addEventListener('click', () => setWaterForm(CFG.forms.water === 'nymph' ? 'tadpole' : 'nymph'));
   // Map: the world as a sketchbook page, colored where you have painted it. Drawn once each time it opens.
   function drawMap() {
     const dpr = Math.min(2, devicePixelRatio || 1), w = innerWidth, h = innerHeight;
@@ -1216,7 +1296,19 @@ const FlowerCore = (() => {
     player.moving += ((Math.abs(fwd) > 0.05 ? 1 : 0) - player.moving) * Math.min(1, dt * 4);
     player.bob += dt * (3 + 5 * Math.abs(fwd));
     let pose;
-    if (player.form === 'tadpole') {
+    if (player.form === 'dragonfly') {
+      const [bx, bz] = C.breeze(player.x, player.z, state.t);
+      const fev = C.stepFly(player, fwd, turn, dt, [bx, bz]);
+      if (fev === 'land') { Object.assign(player, C.newBug(player.x, player.z, player.h), { form: 'bug' }); ripple(false, player.x, player.z, 0.5); say('you settle', 2500); state.dirty = true; }
+      state.drawPos = [player.x, player.y + Math.sin(state.t * 2.1) * 0.02, player.z];
+      const cp = Math.cos(player.p || 0), fd = [Math.sin(player.h) * cp, Math.sin(player.p || 0), Math.cos(player.h) * cp];
+      flyMesh.position.set(...state.drawPos); flyMesh.up.set(Math.sin(player.bank) * Math.cos(player.h), Math.cos(player.bank), -Math.sin(player.bank) * Math.sin(player.h));
+      flyMesh.lookAt(tmpV.set(state.drawPos[0] + fd[0], state.drawPos[1] + fd[1], state.drawPos[2] + fd[2]));
+      const beat = state.t * (22 + 10 * Math.min(1, player.speed / CFG.dragonfly.boost));
+      for (const wgm of wings) wgm.rotation.z = wgm.userData.sd * (0.15 + Math.sin(beat + wgm.userData.k * 1.4) * 0.55);
+      pose = { pos: state.drawPos, fwd: fd, up: [0, 1, 0] };
+      if (player.y < 0.6 && C.isWater(player.x, player.z)) { player.waterClock += dt; if (player.waterClock > 0.4) { player.waterClock = 0; ripple(false, player.x, player.z, 0.3); } }   // skimming
+    } else if (player.form === 'tadpole') {
       // joystick: up/down swims toward/away from where the camera looks; sideways turns the orbit
       state.orbYaw -= turn * CFG.player.turn * dt;
       const dir = C.orbitDir(state.orbYaw, state.orbPitch);
@@ -1225,12 +1317,15 @@ const FlowerCore = (() => {
       if (sp > 0.03) { const vy = C.clamp(player.vy / sp, -0.85, 0.85), hz = Math.sqrt(1 - vy * vy), hn = Math.hypot(player.vx, player.vz) || 1; state.tadFwd = [player.vx / hn * hz, vy, player.vz / hn * hz]; }
       const tf = state.tadFwd || [Math.sin(player.h), 0, Math.cos(player.h)];
       state.drawPos = [player.x, player.y + Math.sin(state.t * 1.7) * 0.008, player.z];
-      tadMesh.position.set(...state.drawPos); tadMesh.up.set(0, 1, 0); tadMesh.lookAt(tmpV.set(state.drawPos[0] + tf[0], state.drawPos[1] + tf[1], state.drawPos[2] + tf[2]));
+      const wm = waterMesh(); wm.position.set(...state.drawPos); wm.up.set(0, 1, 0); wm.lookAt(tmpV.set(state.drawPos[0] + tf[0], state.drawPos[1] + tf[1], state.drawPos[2] + tf[2]));
       waveTail(state.t * (4 + 9 * sp), Math.min(1, 0.25 + sp * 1.2));
+      for (const leg of nymphLegs) { const { sd, k, base } = leg.userData; leg.rotation.y = base + Math.sin(state.t * (3 + 8 * sp) + k * 1.6) * (0.2 + 0.5 * Math.min(1, sp)) * sd; }   // paddling
       if (player.y > -0.2 && sp > 0.2) { player.waterClock += dt; if (player.waterClock > 0.6) { player.waterClock = 0; ripple(false, player.x, player.z, 0.25); } }
       pose = { pos: state.drawPos, fwd: dir, up: [0, 1, 0] };
     } else {
       const ev = C.stepBug(player, fwd, turn, dt, nearPlants());
+      if (ev === 'leap' && earnedFly()) becomeDragonfly(player.x, player.y, player.z, player.h, state.toldFly ? 'up' : 'you unfold wings · drag to climb, push to fly faster');
+      if (ev === 'leap' && earnedFly()) state.toldFly = true;
       if (ev === 'land') ripple(false, player.x, player.z, 0.4);
       if (ev === 'top') { if (!state.toldTop) { state.toldTop = true; say('the view from up here', 3500); } }
       if (ev === 'climb' && !state.toldClimb) { state.toldClimb = true; say('climbing', 2000); }
@@ -1245,10 +1340,10 @@ const FlowerCore = (() => {
       playerMesh.up.set(...pose.up); playerMesh.lookAt(tmpV.set(state.drawPos[0] + pose.fwd[0], state.drawPos[1] + pose.fwd[1], state.drawPos[2] + pose.fwd[2]));
       for (const leg of legs) { const { sd, k, base } = leg.userData; leg.rotation.y = base + Math.sin(player.bob * 1.6 + k * 2.1 + (sd > 0 ? Math.PI : 0)) * 0.45 * player.moving * sd; }
     }
-    playerMesh.visible = player.form === 'bug' && state.view !== 'first'; tadMesh.visible = player.form === 'tadpole' && state.view !== 'first';
-    playerMesh.scale.setScalar(state.view === 'high' ? 4 : 1); tadMesh.scale.setScalar(state.view === 'high' ? 4 : 1); // stay findable from above
+    playerMesh.visible = player.form === 'bug' && state.view !== 'first'; tadMesh.visible = player.form === 'tadpole' && CFG.forms.water !== 'nymph' && state.view !== 'first'; nymphMesh.visible = player.form === 'tadpole' && CFG.forms.water === 'nymph' && state.view !== 'first'; wformEl.hidden = player.form !== 'tadpole'; flyMesh.visible = player.form === 'dragonfly' && state.view !== 'first';
+    playerMesh.scale.setScalar(state.view === 'high' ? 4 : 1); tadMesh.scale.setScalar(state.view === 'high' ? 4 : 1); nymphMesh.scale.setScalar(state.view === 'high' ? 4 : 1); flyMesh.scale.setScalar(state.view === 'high' ? 4 : 1); // stay findable from above
     updateSpots(dt);
-    const pr = window.__flower?.noPush ? 0 : player.form === 'tadpole' ? 0.3 : (player.mode === 'ground' || player.mode === 'fall') ? CFG.player.push : 0;
+    const pr = window.__flower?.noPush ? 0 : player.form === 'dragonfly' ? 0.55 : player.form === 'tadpole' ? 0.3 : (player.mode === 'ground' || player.mode === 'fall') ? CFG.player.push : 0;
     shared.uPush.value.set(state.drawPos[0], state.drawPos[1], state.drawPos[2], pr);
     stepWind(dt);
     if (player.moving > 0.3) { state.walkClock = (state.walkClock || 0) + dt; if (state.walkClock > 0.25) { brush(player.x, player.z, PT.walkRadius, PT.walkRate * state.walkClock, PT.walkCap); state.walkClock = 0; } }
@@ -1258,7 +1353,13 @@ const FlowerCore = (() => {
 
     // camera
     const fx = Math.sin(player.h), fz = Math.cos(player.h), [px, py, pz] = state.drawPos;
-    if (state.view === 'third' && player.form === 'tadpole') {   // orbit: free all the way around, tilt nearly straight up or down
+    if (player.form === 'dragonfly' && state.view !== 'high') {
+      const fd = pose.fwd;
+      if (state.view === 'third') { camPos.set(px - fd[0] * 1.05, py - fd[1] * 1.05 + 0.5, pz - fd[2] * 1.05); camLook.set(px + fd[0] * 0.9, py + fd[1] * 0.9, pz + fd[2] * 0.9); /* behind and above: the wings read */ camera.position.lerp(camPos, 1 - Math.exp(-dt * 5)); camera.lookAt(camLook); }
+      else { camera.position.set(px + fd[0] * 0.1, py + 0.03, pz + fd[2] * 0.1); camera.lookAt(px + fd[0] * 5, py + fd[1] * 5, pz + fd[2] * 5); }
+      // fly high and the world opens out: farther fog, more chunks
+      const alt = Math.max(0, player.y - 1); shared.uFogNear.value = CFG.camera.fogNear + alt * 2; shared.uFogFar.value = Math.min(110, CFG.camera.fogFar + alt * 5); state.rings = player.y > 4 ? 2 : 0; state.wasHigh = true;
+    } else if (state.view === 'third' && player.form === 'tadpole') {   // orbit: free all the way around, tilt nearly straight up or down
       const d = CFG.tadpole.orbitDist, dir = pose.fwd;
       camPos.set(px - dir[0] * d, py - dir[1] * d, pz - dir[2] * d); camLook.set(px, py, pz);
       camera.position.lerp(camPos, 1 - Math.exp(-dt * 7)); camera.lookAt(camLook);
@@ -1289,6 +1390,7 @@ const FlowerCore = (() => {
       const cp = Math.cos(player.pitch), sp = Math.sin(player.pitch);
       camera.lookAt(ex + (pose.fwd[0] * cp + pose.up[0] * sp) * 5, ey + (pose.fwd[1] * cp + pose.up[1] * sp) * 5, ez + (pose.fwd[2] * cp + pose.up[2] * sp) * 5);
     }
+    if (player.form !== 'dragonfly' && state.wasHigh && state.view !== 'high') { state.wasHigh = false; state.rings = 0; shared.uFogNear.value = CFG.camera.fogNear; shared.uFogFar.value = CFG.camera.fogFar; }
     // under the surface: the world goes quiet and tinted, and you see only a little way
     if (camera.position.y < -0.01) {
       uwCol.set(PT.sketch.water).lerp(uwInk.set(PT.sketch.ink), 0.28).lerp(uwPaint.set(P.water).lerp(uwInk.set(P.ink), 0.45), shownAt(player.x, player.z));
@@ -1348,7 +1450,7 @@ const FlowerCore = (() => {
     say('wander. some seeds rest high in the flowers.', 4500);
   });
 
-  window.__flower = { shared, collected, updateSpots, earned, toggleMap, paint, brush, updateChunks, state, player, chunks, ripples, pulse, toggleView, nextLook, nextColors, collected, renderer }; // for tests and tinkering
+  window.__flower = { becomeDragonfly, earnedFly, setWaterForm, shared, collected, updateSpots, earned, toggleMap, paint, brush, updateChunks, state, player, chunks, ripples, pulse, toggleView, nextLook, nextColors, collected, renderer }; // for tests and tinkering
   const resumed = load();
   if (!resumed) (function spawn() { for (let r = 0; r < 200; r += 0.5) for (let a = 0; a < 6.28; a += 0.3) { const x = 2 + Math.cos(a) * r, z = 2 + Math.sin(a) * r; if (C.zoneAt(x, z) === 'meadow' && C.pondValue(x, z) < W.pondThreshold - 0.4) { player.x = x; player.z = z; return; } } })();
   if (!resumed) { brush(player.x, player.z, PT.startRadius, 1, 1); for (const k of washing) { shown.set(k, paint.get(k)); } washing.clear(); }

@@ -13,10 +13,10 @@ A calm, open-world wanderer for phones. There's no timer, score or fail state. T
 |---|---|---|---|---|
 | **Bug** (start) | ground, stems, flower heads | walk, **climb** stems, walk on heads, drift down off the edge | behind / first / overhead | done |
 | **Tadpole** | underwater | swim in 3D | orbit: free 360° around, 180° up/down (look up at the surface from below, down into the depths) | building now |
-| **Dragonfly** | air | fly, ride gusts | behind / overhead / horizon | later |
+| **Dragonfly** | air | fly, ride gusts | behind / first / overhead / horizon | building now (earned at 14 seeds; take off from a flower head, or emerge as the nymph at the eggs; land on any ground) |
 
 - The flower is cut as the main form. It may come back as a short optional intro: a seed that becomes the bug.
-- Water stage naming is open: J's side chat says tadpole; an earlier note said nymph, the real dragonfly path. The code calls it the water form until decided.
+- Water stage: J leans tadpole; both are built and switchable (tadpole default). The nymph can emerge as the dragonfly at the eggs; the tadpole returns to the bug.
 - **Forms stay playable** once earned. You switch at a resting spot (a glowing reed or leaf).
 - **Gating is soft:**
   - *Required:* some places need a form, like deep water for the tadpole and high ledges or sky for the dragonfly.
