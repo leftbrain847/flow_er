@@ -301,3 +301,25 @@ test('shore line math: the analytic gradient used by the shader matches the pond
     assert.ok(Math.abs(gz - (C.pondValue(x, z + h) - C.pondValue(x, z - h)) / (2 * h)) < 1e-4);
   }
 });
+
+// ---- nothing passes through ----
+const stemAt = (x, z) => ({ kind: 'flower', x, z, h: 3, lx: 0, lz: 0, ph: 0, wig: 0, stemW: 0.06, headR: 0.8, az: 0, el: 1, leaves: [] });
+
+test('walking straight at a stem climbs it; brushing past steers around without input change', () => {
+  const p = stemAt(0, 1), r = C.obstacleRadius(p);
+  const head = C.newBug(0, 0.6, 0); let ev = null; for (let i = 0; i < 20 && !ev; i++) ev = C.stepBug(head, 1, 0, 0.05, [p]);
+  assert.equal(ev, 'climb', 'head-on climbs');
+  // aimed so the path would clip the stem: steering bends it away, and it never enters the stem
+  const b = C.newBug(0.12, -1, 0); let minD = Infinity;
+  for (let i = 0; i < 120; i++) { C.stepBug(b, 1, 0, 0.05, [p]); minD = Math.min(minD, Math.hypot(b.x - p.x, b.z - p.z)); if (b.mode !== 'ground') break; }
+  assert.equal(b.mode, 'ground', 'a glancing approach does not climb');
+  assert.ok(minD >= r - 1e-9, `never inside the stem (closest ${minD.toFixed(3)} vs ${r.toFixed(3)})`);
+  assert.ok(b.x > 0.12 + 0.05, 'steered to the side it was already on');
+  assert.ok(b.z > 1.5, 'and carried on past');
+});
+
+test('pushed into a stem from any side, the bug slides around the surface', () => {
+  const p = stemAt(0, 0), r = C.obstacleRadius(p);
+  for (let a = 0; a < 6.28; a += 0.7) { const b = C.newBug(Math.cos(a) * 0.01, Math.sin(a) * 0.01, a); C.avoid(b, [p], 0.05, 0); assert.ok(Math.abs(Math.hypot(b.x, b.z) - r) < 1e-9); }
+  assert.equal(C.obstacleRadius({ kind: 'tuft' }), 0, 'grass is soft: brushed aside, not solid');
+});
