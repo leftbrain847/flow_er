@@ -78,7 +78,7 @@ const FlowerCore = (() => {
     dragonfly: { cruise: 1.7, boost: 4.6, hover: 0.25, accel: 1.8, turn: 1.5, minY: 0.32, maxY: 60, pitchMax: 0.85, look: 0.005, wind: 2.2, reach: 0.6 },
     pollinate: { radius: 7, hover: 3.2, rest: [1.5, 4], tadpoleReach: 1.1, tadpoleRate: 0.7, koiReach: 1.6 },
     creatures: { moths: 5, mothSpeed: 1.7, koi: 4, koiSpeed: 0.45, koiMinDepth: 0.7, koiRange: 18 },
-    forms: { dragonflyAt: 14, tadpoleAt: 6, spotReach: 0.7, intoWater: 0.7, water: 'tadpole' },   // water: 'tadpole' or 'nymph' (switch in game or ?water=)
+    forms: { dragonflyAt: 8, tadpoleAt: 3, spotReach: 0.7, intoWater: 0.7, water: 'tadpole' },   // water: 'tadpole' or 'nymph' (switch in game or ?water=)
     // The world starts as an ink sketch on paper; color washes in where you wake it. One field drives ground, plants, sky and map.
     paint: { cell: 2, texSize: 256, seedRadius: 8, seedAmount: 1, walkRadius: 2.6, walkRate: 0.6, walkCap: 0.4, startRadius: 6, ease: 1.4, saveEvery: 4,
              sketch: { paper: '#f2eee5', ink: '#5b6076', water: '#f6f3ec', sky: '#ece8df' } },
@@ -1135,7 +1135,9 @@ const FlowerCore = (() => {
         if (fl) m.task = { id: fl.id, t: 0 }; else m.rest = 2;
       }
       let target;
-      const lead = m === moths[0] && collected.size < 1 && state.started && nearestSeed();   // the guide: lead you to your first seed
+      // the guide: lead you to your first seed, then to the frog eggs (your first transformation)
+      const eggs = m === moths[0] && state.started && collected.size >= 1 && !guide.hatched && player.form === 'bug' && nearestEggs();
+      const lead = eggs ? { x: eggs.x, y: 0.15, z: eggs.z } : m === moths[0] && collected.size < 1 && state.started && nearestSeed();
       if (lead) m.task = null;
       const found = !lead && m.task && findPlant(m.task.id);
       if (m.task && !found) m.task = null;
@@ -1380,17 +1382,22 @@ const FlowerCore = (() => {
   const STEPS = [
     { text: 'drag on the left side to wander', done: () => guide.moved > 1.5 },
     { text: 'follow the moth to a singing seed', done: () => collected.size >= 1 },
+    { text: 'the moth knows where the frog eggs are · follow it to the water', done: () => guide.atEggs || player.form !== 'bug' },
+    { text: () => earned() ? 'walk into the frog eggs to hatch into the water' : `frog eggs · ${CFG.forms.tadpoleAt - collected.size} more seeds and they hatch for you`, done: () => player.form === 'tadpole' || guide.hatched },
     { text: 'drag on the right to look around · tap there to send a ripple', done: () => guide.looked },
-    { text: 'walk straight into a flower stem to climb it', done: () => !!state.toldClimb },
+    { text: 'walk straight into a flower stem to climb it', done: () => !!state.toldClimb || player.form !== 'bug' },
+    { text: () => earnedFly() ? 'climb a flower and step off its edge to fly' : `${CFG.forms.dragonflyAt - collected.size} more seeds and you can fly`, done: () => player.form === 'dragonfly' || guide.flew },
   ];
   function stepGuide(dt) {
     if (!state.started || guide.step >= STEPS.length) return;
     if (guide.last) guide.moved += Math.hypot(player.x - guide.last[0], player.z - guide.last[1]); guide.last = [player.x, player.z];
     if (guide.step > 0) stickEl.classList.remove('ghost');
     const st = STEPS[guide.step];
+    if (player.form === 'tadpole') guide.hatched = true; if (player.form === 'dragonfly') guide.flew = true;
     if (st.done()) { guide.step++; guide.t = 1.2; msgEl.classList.remove('on'); return; }
-    guide.t -= dt; if (guide.t <= 0) { say(st.text, 8000); guide.t = 9; }
+    guide.t -= dt; if (guide.t <= 0) { say(typeof st.text === 'function' ? st.text() : st.text, 8000); guide.t = 9; }
   }
+  function nearestEggs() { let best = null, bd = 60; for (const ch of chunks.values()) for (const sp of ch.spots || []) { const d = Math.hypot(sp.x - player.x, sp.z - player.z); if (d < bd) { bd = d; best = sp; } } if (best && bd < 1.6) guide.atEggs = true; return best; }
   function nearestSeed() { let best = null, bd = 40; for (const ch of chunks.values()) for (const s of ch.seeds) { if (s.onHead || s.deep || s.sky) continue; const d = Math.hypot(s.x - player.x, s.z - player.z); if (d < bd) { bd = d; best = s; } } return best; }
 
   function ripple(big, x, z, amp) {
