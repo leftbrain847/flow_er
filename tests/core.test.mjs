@@ -69,7 +69,7 @@ test('chunks are deterministic and plants sit in the right zones', () => {
       if (p.kind === 'lily' || p.kind === 'weed') assert.equal(z, 'pond'); else if (p.kind === 'reeds') assert.equal(z, 'shore'); else assert.ok(z === 'meadow' || z === 'field', `${p.kind} in ${z}`);
       assert.ok(p.x >= cx * W.chunk && p.x < (cx + 1) * W.chunk);
     }
-    const ground = ch.seeds.filter(x => !x.onHead && !x.deep).length; assert.ok(ground >= W.seedsPerChunk[0] && ground <= W.seedsPerChunk[1]);
+    const ground = ch.seeds.filter(x => !x.onHead && !x.deep && !x.sky).length; assert.ok(ground >= W.seedsPerChunk[0] && ground <= W.seedsPerChunk[1]);
   }
   assert.ok(n > 500, `only ${n} plants`);
 });
@@ -322,4 +322,47 @@ test('pushed into a stem from any side, the bug slides around the surface', () =
   const p = stemAt(0, 0), r = C.obstacleRadius(p);
   for (let a = 0; a < 6.28; a += 0.7) { const b = C.newBug(Math.cos(a) * 0.01, Math.sin(a) * 0.01, a); C.avoid(b, [p], 0.05, 0); assert.ok(Math.abs(Math.hypot(b.x, b.z) - r) < 1e-9); }
   assert.equal(C.obstacleRadius({ kind: 'tuft' }), 0, 'grass is soft: brushed aside, not solid');
+});
+
+test('nymph model is well-formed and longer than the tadpole body', () => {
+  const n = C.nymphBody(), t = C.tadpoleBody();
+  assert.equal(n.uv.length, n.pos.length / 3 * 2);
+  for (const v of n.pos) assert.ok(Number.isFinite(v));
+  const len = g => { let a = Infinity, b = -Infinity; for (let i = 2; i < g.pos.length; i += 3) { a = Math.min(a, g.pos[i]); b = Math.max(b, g.pos[i]); } return b - a; };
+  assert.ok(len(n) > len(t) * 1.5, 'segmented and long');
+});
+
+// ---- the dragonfly ----
+const landSpot = () => { for (let x = 0; x < 200; x++) if (!C.isWater(x, 0) && !C.isWater(x + 30, 0)) return x; throw new Error('no land'); };
+
+test('dragonfly: pushes to boost, pulls back to hover, climbs and dives with pitch, rides the wind', () => {
+  const D = C.CONFIG.dragonfly, x0 = landSpot();
+  const f = { x: x0, y: 5, z: 0, h: 0, p: 0 };
+  for (let i = 0; i < 100; i++) C.stepFly(f, 1, 0, 0.05); assert.ok(f.speed > D.boost * 0.95, 'boost');
+  for (let i = 0; i < 200; i++) C.stepFly(f, -1, 0, 0.05); assert.ok(f.speed < D.hover * 1.1, 'hover');
+  const y0 = f.y; f.p = 0.6; for (let i = 0; i < 40; i++) C.stepFly(f, 0, 0, 0.05); assert.ok(f.y > y0, 'climbs');
+  f.p = 5; C.stepFly(f, 0, 0, 0.05); assert.equal(f.p, D.pitchMax, 'pitch is clamped');
+  const g = { x: x0, y: 5, z: 0, h: 0, p: 0, speed: 0 }, still = { ...g };
+  for (let i = 0; i < 20; i++) { C.stepFly(g, -1, 0, 0.05, [0.1, 0]); C.stepFly(still, -1, 0, 0.05, [0, 0]); }
+  assert.ok(g.x > still.x + 0.05, 'a gust carries it');
+});
+
+test('dragonfly lands gently on land (becomes the bug) but never on water, and never below its floor', () => {
+  const D = C.CONFIG.dragonfly, x0 = landSpot();
+  const f = { x: x0, y: 2, z: 0, h: 0, p: -0.8, speed: 0.3 }; let ev = null;
+  for (let i = 0; i < 400 && !ev; i++) { ev = C.stepFly(f, -1, 0, 0.05); assert.ok(f.y >= D.minY - 1e-9); }
+  assert.equal(ev, 'land');
+  let wx = null; for (let x = -200; x < 200 && wx == null; x++) if (C.pondDepth(x, 0) > 1) wx = x;
+  const w = { x: wx, y: 1, z: 0, h: Math.PI / 2, p: -0.8, speed: 0.3 };   // over a pond, heading along it
+  for (let i = 0; i < 30; i++) assert.notEqual(C.stepFly(w, -1, 0, 0.05), 'land');
+});
+
+test('sky seeds float high over land, out of reach from the ground', () => {
+  let n = 0;
+  for (let cx = -3; cx <= 3; cx++) for (let cz = -3; cz <= 3; cz++) for (const s of C.generateChunk(cx, cz).seeds) if (s.sky) { n++; assert.ok(s.y >= 3 && !C.isWater(s.x, s.z)); assert.ok(!C.seedReached(s.x, s.z, s, undefined, 0, s.y)); }
+  assert.ok(n > 20, `${n} sky seeds`);
+});
+
+test('dragonfly and wing models are well-formed', () => {
+  for (const g of [C.dragonflyBody(), C.wingGeometry()]) { assert.equal(g.uv.length, g.pos.length / 3 * 2); for (const v of g.pos) assert.ok(Number.isFinite(v)); for (const v of g.uv) assert.ok(v >= 0 && v <= 1); }
 });
