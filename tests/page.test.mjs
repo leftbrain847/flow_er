@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { inline, VENDOR_TAG } from '../scripts/build.mjs';
+import { inline, buildPage, VENDOR_TAG } from '../scripts/build.mjs';
 
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const three = readFileSync(new URL('../vendor/three.min.js', import.meta.url), 'utf8');
@@ -11,12 +11,15 @@ const external = s => /<script[^>]+src=["']?https?:|<link[^>]+(stylesheet|preloa
 
 test('source page only loads the self-hosted three.js', () => {
   assert.ok(!external(html));
-  assert.equal([...html.matchAll(/<script[^>]+src=/gi)].length, 1);
+  const srcs = [...html.matchAll(/<script[^>]+src="([^"]+)"/gi)].map(m => m[1]);
+  assert.deepEqual(srcs, ['vendor/three.min.js', 'vendor/tone.js', 'vendor/jamband/engine.js'], 'only self-hosted vendor scripts');
   assert.ok(html.includes(VENDOR_TAG));
 });
 
-test('one-file build inlines three.js and loads nothing', () => {
-  const out = inline(html, three);
+test('one-file build inlines every vendor script and the samples, and loads nothing', () => {
+  const out = buildPage(html, p => readFileSync(new URL('../' + p, import.meta.url), 'utf8'));
+  assert.ok(out.includes('id="sound-samples">{'), 'samples embedded');
+  assert.ok(out.includes('SOUND.transport'), 'jam band engine embedded');
   assert.doesNotMatch(out, /<script[^>]+src=/i);
   assert.ok(!external(out));
   assert.ok(out.includes('Three.js Authors'), 'license banner kept');
