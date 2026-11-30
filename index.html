@@ -72,6 +72,7 @@ const FlowerCore = (() => {
     tadpole: { speed: 0.85, accel: 2.5, minDepth: 0.3, surfaceGap: 0.07, bedGap: 0.09, orbitDist: 0.72, pitchMax: 1.53, look: 0.006 },
     // Forms are earned: the tadpole after this many seeds; switch at frog-egg spots on shores (both ways).
     dragonfly: { cruise: 1.6, boost: 4.2, hover: 0.25, accel: 1.8, turn: 1.5, minY: 0.32, maxY: 30, pitchMax: 0.85, look: 0.005, wind: 2.2, reach: 0.6 },
+    creatures: { moths: 5, mothSpeed: 1.7, koi: 4, koiSpeed: 0.45, koiMinDepth: 0.7, koiRange: 18 },
     forms: { dragonflyAt: 14, tadpoleAt: 6, spotReach: 0.7, intoWater: 0.7, water: 'tadpole' },   // water: 'tadpole' or 'nymph' (switch in game or ?water=)
     // The world starts as an ink sketch on paper; color washes in where you wake it. One field drives ground, plants, sky and map.
     paint: { cell: 2, texSize: 256, seedRadius: 8, seedAmount: 1, walkRadius: 2.6, walkRate: 0.6, walkCap: 0.4, startRadius: 6, ease: 1.4, saveEvery: 4,
@@ -449,6 +450,32 @@ const FlowerCore = (() => {
     head(b, [0, 0, 0.02], [0, -1, 0], 0.058, A.shell, { sq: 1.25, cup: -0.5 }, 0, 2);
     return { pos: new Float32Array(b.pos), uv: new Float32Array(b.uv), motion: new Float32Array(b.motion), bloom: new Float32Array(b.bloom), idx: new Uint32Array(b.idx) };
   }
+  // ---- creatures: company, never a threat ----
+  // A koi glides and wanders; it turns toward deeper water before the shallows, and darts when a ripple reaches it.
+  function stepKoi(k, dt, ripples = [], t = 0) {
+    const CR = CONFIG.creatures, look = 0.9, probe = a => pondDepth(k.x + Math.sin(a) * look, k.z + Math.cos(a) * look);
+    k.wander = (k.wander || 0) + (Math.sin(t * 0.37 + k.seed) * 0.6 - (k.wander || 0)) * dt;
+    let turn = k.wander;
+    if (probe(k.h) < CR.koiMinDepth) turn += probe(k.h + 0.8) > probe(k.h - 0.8) ? 2.5 : -2.5;   // steer toward deeper water
+    k.h += turn * dt;
+    const rf = rippleField(k.x, k.z, t, ripples); k.dart = Math.max((k.dart || 0) - dt, rf.lift > 0.02 ? 1.2 : 0);
+    const sp = CR.koiSpeed * (1 + 2.5 * Math.min(1, k.dart));
+    const nx = k.x + Math.sin(k.h) * sp * dt, nz = k.z + Math.cos(k.h) * sp * dt;
+    if (pondDepth(nx, nz) >= CR.koiMinDepth * 0.6) { k.x = nx; k.z = nz; } else k.h += Math.PI * dt;   // never beach
+    k.y = -Math.min(0.3, pondDepth(k.x, k.z) * 0.25);   // just under the surface, where you can see them
+    k.phase = (k.phase || 0) + dt * (3 + sp * 6);
+    return k;
+  }
+  // A moth flutters after a moving target (a point on your trail), with a little wobble; ripples make it flutter up.
+  function stepMoth(m, target, dt, t = 0) {
+    const sp = CONFIG.creatures.mothSpeed;
+    const ax = (target[0] - m.x) * 2.2 + Math.sin(t * 3.1 + m.seed) * 1.2, ay = (target[1] - m.y) * 2.2 + Math.cos(t * 4.3 + m.seed) * 1.0 + (m.lift || 0) * 3, az = (target[2] - m.z) * 2.2 + Math.cos(t * 2.7 + m.seed * 2) * 1.2;
+    m.vx = (m.vx || 0) * Math.exp(-dt * 1.6) + ax * dt; m.vy = (m.vy || 0) * Math.exp(-dt * 1.6) + ay * dt; m.vz = (m.vz || 0) * Math.exp(-dt * 1.6) + az * dt;
+    const v = Math.hypot(m.vx, m.vy, m.vz); if (v > sp) { m.vx *= sp / v; m.vy *= sp / v; m.vz *= sp / v; }
+    m.x += m.vx * dt; m.y = Math.max(0.08, m.y + m.vy * dt); m.z += m.vz * dt; m.lift = Math.max(0, (m.lift || 0) - dt);
+    return m;
+  }
+
   // ---- the dragonfly: flies, rides the breeze, lands as the bug ----
   // fwd > 0 speeds up toward boost, fwd < 0 slows to a hover; turn banks and turns; pitch (f.p) comes from the right thumb.
   function stepFly(f, fwd, turn, dt, wind = [0, 0]) {
@@ -545,7 +572,7 @@ const FlowerCore = (() => {
   const midiHz = m => 440 * Math.pow(2, (m - 69) / 12);
 
   setPalette('coral');
-  return { CONFIG, setStyle, setPalette, obstacleRadius, avoid, pondDepth, orbitDir, stepTadpole, findNear, tadpoleBody, nymphBody, tailSpine, stepFly, dragonflyBody, wingGeometry, cellKey, paintBrush, paintAt, packPaint, unpackPaint, mod, clamp, rng, hash, pondValue, fieldValue, isWater, zoneAt, breeze, rippleField, addRipple, generateChunk, chunkGeometry, overheadCamera, stemPoint, headFrame, headPoint, findStem, newBug, stepBug, bugPose, bugSway, bugGeometry, legGeometry, seedReached,
+  return { CONFIG, setStyle, setPalette, obstacleRadius, avoid, pondDepth, orbitDir, stepTadpole, findNear, tadpoleBody, nymphBody, tailSpine, stepKoi, stepMoth, stepFly, dragonflyBody, wingGeometry, cellKey, paintBrush, paintAt, packPaint, unpackPaint, mod, clamp, rng, hash, pondValue, fieldValue, isWater, zoneAt, breeze, rippleField, addRipple, generateChunk, chunkGeometry, overheadCamera, stemPoint, headFrame, headPoint, findStem, newBug, stepBug, bugPose, bugSway, bugGeometry, legGeometry, seedReached,
            MODES, scalePcs, romanChord, rankInterval, nearestPitch, seedNote, voicePad, midiHz };
 })();
 </script>
@@ -946,6 +973,60 @@ const FlowerCore = (() => {
     Object.assign(player, { form: 'dragonfly', x, y: Math.max(CFG.dragonfly.minY + 0.1, y), z, h, p: 0.25, speed: CFG.dragonfly.cruise * 0.7, bank: 0, mode: 'air' });
     ripple(true, x, z, 0.6); say(msg, 4000); state.dirty = true; state.formCool = 2;
   }
+  // ---------- creatures ----------
+  // moths: paper wings with pinwheel markings, following your trail
+  const trailHist = [];
+  const mothWing = meshFrom((() => { const g = C.wingGeometry(); return g; })()).geometry;
+  const moths = Array.from({ length: CFG.creatures.moths }, (_, i) => {
+    const grp = new T.Group(), wl = [];
+    for (const sd of [-1, 1]) { const w = new T.Mesh(mothWing, bugMat); w.scale.set(sd * 0.32, 1, 1.6); w.frustumCulled = false; grp.add(w); wl.push(w); }
+    grp.visible = false; scene.add(grp);
+    return { grp, wl, seed: i * 1.7 + 0.3, x: 0, y: 0.5, z: 0, on: false, lag: 1 + (i % 3) };
+  });
+  // koi: a flat, waving ink-and-paper fish seen through the surface
+  const KN = 12, koiMat = new T.ShaderMaterial({ side: T.DoubleSide, transparent: true, uniforms: bugMat.uniforms, vertexShader: bugMat.vertexShader, fragmentShader: bugMat.fragmentShader });
+  const koiList = Array.from({ length: CFG.creatures.koi }, (_, i) => {
+    const pos = new Float32Array((KN + 1) * 6), uv = new Float32Array((KN + 1) * 4), idx = [], LF = CFG.atlas.leaf;
+    for (let j = 0; j <= KN; j++) { const u = j / KN; for (const [k2, t2] of [[0, 0], [1, 1]]) { uv[(j * 2 + k2) * 2] = (LF[0] + u * LF[2]) / CFG.atlas.size; uv[(j * 2 + k2) * 2 + 1] = 1 - (LF[1] + t2 * LF[3]) / CFG.atlas.size; } if (j < KN) { const a = j * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } }
+    const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.BufferAttribute(pos, 3)); geo.setAttribute('uv', new T.BufferAttribute(uv, 2));
+    geo.setAttribute('aMotion', new T.BufferAttribute(new Float32Array((KN + 1) * 4), 2)); geo.setAttribute('aBloom', new T.BufferAttribute(new Float32Array((KN + 1) * 2).fill(2), 1)); geo.setIndex(idx);
+    const mesh = new T.Mesh(geo, koiMat); mesh.frustumCulled = false; mesh.visible = false; mesh.renderOrder = 3; scene.add(mesh);   // drawn after the water so they read through it
+    return { mesh, pos, geo, seed: i * 2.3 + 1, on: false, x: 0, y: 0, z: 0, h: i };
+  });
+  function updateCreatures(dt) {
+    const CR = CFG.creatures;
+    // remember where you have been (moths follow the trail, not you)
+    const last = trailHist[trailHist.length - 1];
+    if (!last || Math.hypot(last[0] - state.drawPos[0], last[2] - state.drawPos[2]) > 0.25) { trailHist.push([...state.drawPos]); if (trailHist.length > 40) trailHist.shift(); }
+    for (const m of moths) {
+      const under = player.form === 'tadpole';
+      if (!m.on) { Object.assign(m, { x: state.drawPos[0] + Math.sin(m.seed) * 3, y: state.drawPos[1] + 1, z: state.drawPos[2] + Math.cos(m.seed) * 3, on: true }); }
+      const tp = trailHist[Math.max(0, trailHist.length - 1 - m.lag)] || state.drawPos;
+      if (C.rippleField(m.x, m.z, state.t, ripples).lift > 0.03) m.lift = 0.6;
+      // circle loosely around you, a little ahead, so they keep you company in view
+      const fx = Math.sin(player.h), fz = Math.cos(player.h), a = state.t * 0.45 + m.seed * 2.1, r = 0.55 + 0.25 * Math.sin(m.seed * 3);
+      C.stepMoth(m, [tp[0] + fx * 0.7 + Math.cos(a) * r, Math.max(0.2, tp[1]) + 0.28 + Math.sin(m.seed) * 0.12, tp[2] + fz * 0.7 + Math.sin(a) * r], dt, state.t);
+      if (Math.hypot(m.x - player.x, m.z - player.z) > 25) m.on = false;
+      m.grp.visible = !under; m.grp.position.set(m.x, m.y, m.z); m.grp.rotation.y = Math.atan2(m.vx || 0, m.vz || 1);
+      const flap = Math.sin(state.t * 16 + m.seed) * 0.9; m.wl[0].rotation.z = -flap; m.wl[1].rotation.z = flap;
+      m.grp.scale.setScalar(state.view === 'high' ? 3 : 1);
+    }
+    for (const k of koiList) {
+      if (!k.on || Math.hypot(k.x - player.x, k.z - player.z) > CR.koiRange + 6) {
+        const at = C.findNear(player.x + Math.sin(k.seed * 3) * 6, player.z + Math.cos(k.seed * 3) * 6, (x, z) => C.pondDepth(x, z) > 1.1, CR.koiRange);
+        k.on = !!at; if (at) { k.x = at[0]; k.z = at[1]; k.h = k.seed; }
+      }
+      k.mesh.visible = k.on; if (!k.on) continue;
+      C.stepKoi(k, dt, ripples, state.t);
+      const fx = Math.sin(k.h), fz = Math.cos(k.h);
+      for (let j = 0; j <= KN; j++) {
+        const u = j / KN, back = (1 - u) * 1.6, wave = Math.sin(k.phase - (1 - u) * 4) * 0.14 * (1 - u), hw = 0.3 * Math.pow(Math.sin(Math.PI * Math.min(1, 0.12 + u * 0.9)), 0.6);
+        const cx = k.x - fx * back + fz * wave, cz = k.z - fz * back - fx * wave;
+        k.pos.set([cx + fz * hw, k.y, cz - fx * hw, cx - fz * hw, k.y, cz + fx * hw], j * 6);
+      }
+      k.geo.attributes.position.needsUpdate = true;
+    }
+  }
   const waterMesh = () => CFG.forms.water === 'nymph' ? nymphMesh : tadMesh;
   // frog-egg spots on shores: where you change form (once earned)
   const MAXSPOTS = 16, spotPos = new Float32Array(MAXSPOTS * 3), spotGeo = new T.BufferGeometry(); spotGeo.setAttribute('position', new T.BufferAttribute(spotPos, 3));
@@ -1336,7 +1417,7 @@ const FlowerCore = (() => {
     updateSpots(dt);
     const pr = window.__flower?.noPush ? 0 : player.form === 'dragonfly' ? 0.55 : player.form === 'tadpole' ? 0.3 : (player.mode === 'ground' || player.mode === 'fall') ? CFG.player.push : 0;
     shared.uPush.value.set(state.drawPos[0], state.drawPos[1], state.drawPos[2], pr);
-    stepWind(dt);
+    stepWind(dt); updateCreatures(dt);
     if (player.moving > 0.3) { state.walkClock = (state.walkClock || 0) + dt; if (state.walkClock > 0.25) { brush(player.x, player.z, PT.walkRadius, PT.walkRate * state.walkClock, PT.walkCap); state.walkClock = 0; } }
     updateChunks(); updateSeeds(dt); recenterPaint(false); stepPaint(dt); stepSky(dt);
     state.saveClock = (state.saveClock || 0) + dt; if (state.dirty && state.saveClock > PT.saveEvery) { state.saveClock = 0; save(); }
@@ -1441,7 +1522,7 @@ const FlowerCore = (() => {
     say('wander. some seeds rest high in the flowers.', 4500);
   });
 
-  window.__flower = { becomeDragonfly, earnedFly, setWaterForm, shared, collected, updateSpots, earned, toggleMap, paint, brush, updateChunks, state, player, chunks, ripples, pulse, toggleView, nextLook, nextColors, collected, renderer }; // for tests and tinkering
+  window.__flower = { koiList, moths, becomeDragonfly, earnedFly, setWaterForm, shared, collected, updateSpots, earned, toggleMap, paint, brush, updateChunks, state, player, chunks, ripples, pulse, toggleView, nextLook, nextColors, collected, renderer }; // for tests and tinkering
   const resumed = load();
   if (!resumed) (function spawn() { for (let r = 0; r < 200; r += 0.5) for (let a = 0; a < 6.28; a += 0.3) { const x = 2 + Math.cos(a) * r, z = 2 + Math.sin(a) * r; if (C.zoneAt(x, z) === 'meadow' && C.pondValue(x, z) < W.pondThreshold - 0.4) { player.x = x; player.z = z; return; } } })();
   if (!resumed) { brush(player.x, player.z, PT.startRadius, 1, 1); for (const k of washing) { shown.set(k, paint.get(k)); } washing.clear(); }

@@ -366,3 +366,20 @@ test('sky seeds float high over land, out of reach from the ground', () => {
 test('dragonfly and wing models are well-formed', () => {
   for (const g of [C.dragonflyBody(), C.wingGeometry()]) { assert.equal(g.uv.length, g.pos.length / 3 * 2); for (const v of g.pos) assert.ok(Number.isFinite(v)); for (const v of g.uv) assert.ok(v >= 0 && v <= 1); }
 });
+
+// ---- creatures ----
+test('koi wander but never leave the pond, and dart when a ripple reaches them', () => {
+  const CR = C.CONFIG.creatures; let start = null;
+  for (let x = -150; x < 150 && !start; x += 1) for (let z = -150; z < 150; z += 1) if (C.pondDepth(x, z) > 1.5) { start = [x, z]; break; }
+  const k = { x: start[0], z: start[1], h: 0, seed: 1 };
+  for (let i = 0; i < 6000; i++) { C.stepKoi(k, 0.05, [], i * 0.05); assert.ok(C.pondDepth(k.x, k.z) >= CR.koiMinDepth * 0.6 - 1e-9, 'stays in the water'); assert.ok(k.y < 0); }
+  const calm = { ...k, dart: 0 }, hit = { ...k, dart: 0 };
+  C.stepKoi(calm, 0.05, [], 100); C.stepKoi(hit, 0.05, [{ x: k.x - 0.6, z: k.z, t0: 99.75, amp: 1 }], 100);
+  assert.ok(hit.dart > 0 && Math.hypot(hit.x - k.x, hit.z - k.z) > Math.hypot(calm.x - k.x, calm.z - k.z), 'darts');
+});
+
+test('moths follow a moving point and stay airborne', () => {
+  const m = { x: 5, y: 1, z: 5, seed: 0.4 };
+  for (let i = 0; i < 400; i++) { const tgt = [i * 0.02, 0.6, 0]; C.stepMoth(m, tgt, 0.05, i * 0.05); assert.ok(m.y >= 0.08); }
+  assert.ok(Math.hypot(m.x - 8, m.z) < 2.5, `keeps up (${m.x.toFixed(2)}, ${m.z.toFixed(2)})`);
+});

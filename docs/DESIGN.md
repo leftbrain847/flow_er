@@ -40,7 +40,7 @@ A calm, open-world wanderer for phones. There's no timer, score or fail state. T
 7. Ripple puzzles: crossing ripples open sleeping flowers; grass parts in a ripple's wake
 8. Echoing plants that ripple back
 9. Rest: stand still and the camera pulls back, the music swells, and a little blooms
-10. Gentle creatures: koi, moths that follow your trail
+10. Gentle creatures: koi, moths that follow your trail (first pass done: moths circle you, koi glide and dart at ripples)
 11. Time of day blending through the color schemes
 12. Each form adds an instrument to the ensemble
 
