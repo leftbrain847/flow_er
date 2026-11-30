@@ -123,14 +123,25 @@ test('big ripples get their own slots; small ones recycle the oldest', () => {
   assert.equal(slots[big].amp, 1, 'seed ripple survives a flurry of footsteps');
 });
 
-test('collecting a seed wakes nearby plants only, capped at full bloom', () => {
-  const plants = C.generateChunk(0, 0).plants.map(p => ({ ...p, target: W.startBloom }));
-  const p0 = plants[0];
-  for (let i = 0; i < 10; i++) C.applyCollect(plants, p0.x, p0.z);
-  assert.equal(p0.target, 1);
-  const far = plants.find(p => Math.hypot(p.x - p0.x, p.z - p0.z) > W.bloomRadius);
-  assert.equal(far.target, W.startBloom);
-  assert.ok(C.seedReached(0, 0, { x: 0.2, z: 0.1 }) && !C.seedReached(0, 0, { x: 2, z: 0 }));
+test('paint: a seed washes full color nearby, walking only tints, and paint never goes back', () => {
+  const PT = C.CONFIG.paint, f = new Map();
+  C.paintBrush(f, 0, 0, PT.seedRadius, 1, 1);
+  assert.equal(C.paintAt(f, 0, 0), 1, 'full color at the seed');
+  assert.equal(C.paintAt(f, PT.seedRadius * 1.5, 0), 0, 'nothing beyond the brush');
+  assert.ok(C.paintAt(f, PT.seedRadius * 0.6, 0) < 1 && C.paintAt(f, PT.seedRadius * 0.6, 0) >= 0, 'soft edge');
+  const w = new Map(); for (let i = 0; i < 100; i++) C.paintBrush(w, 50, 50, PT.walkRadius, 0.2, PT.walkCap);
+  assert.ok(Math.abs(C.paintAt(w, 50, 50) - PT.walkCap) < 1e-9, 'walking caps at a tint');
+  const before = C.paintAt(f, 0, 0); assert.deepEqual(C.paintBrush(f, 0, 0, 3, 0.2, 0.4), [], 'a weaker brush never lowers paint');
+  assert.equal(C.paintAt(f, 0, 0), before);
+});
+
+test('paint saves and loads compactly, and ignores junk', () => {
+  const f = new Map(); C.paintBrush(f, 3, -7, 6, 0.7, 1);
+  const back = C.unpackPaint(JSON.parse(JSON.stringify(C.packPaint(f))));
+  assert.equal(back.size, f.size);
+  for (const [k, v] of f) assert.ok(Math.abs(back.get(k) - v) <= 1 / 255 + 1e-9, k);
+  assert.equal(C.unpackPaint({ 'x,y': 9, '1,2': -3, '__proto__': 5, '4,5': 999 }).size, 1);
+  assert.equal(C.unpackPaint(null).size, 0);
 });
 
 test('look presets: bigger and denser worlds, unknown names ignored', () => {

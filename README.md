@@ -7,7 +7,8 @@ A zen wanderer for phones. You are a small beetle wandering an open world of gia
 - **Colors:** coral (the plate), porcelain, celadon, saffron, blush, plum and nocturne: switch with the colors button or `?colors=`.
 - **The bug:** walk into a stem to climb it, walk around on flower heads (some hold seeds), and step off the edge to drift back down. Design and roadmap: `docs/DESIGN.md`.
 - **Controls (touch):** left thumb wanders and climbs, right thumb turns and looks, and a quick tap on the right sends a ripple. The ◐ button switches views. Desktop testing: WASD/arrows, space = ripple, V = view.
-- **World:** endless and deterministic, built in 24-unit chunks. It remembers which flowers you woke.
+- **The painted world:** everything starts as a graphite sketch on paper. Seeds wash color into the land around them, walking leaves a faint tint, and the sky follows the paint around you. The **map** button shows your journey as a sketchbook page. Progress is saved in this browser.
+- **World:** endless and deterministic, built in 24-unit chunks.
 
 ## Run
 ```

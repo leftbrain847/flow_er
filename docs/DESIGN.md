@@ -45,8 +45,8 @@ A calm, open-world wanderer for phones. There's no timer, score or fail state. T
 12. Each form adds an instrument to the ensemble
 
 ## Build plan
-1. **Bug + climbing** (this PR): bug replaces the flower; climb stems, walk on flower heads, drift down; seeds on heads reward climbing.
-2. **Painted world + map**: sketch-to-color ground and plants driven by a paint field; full-screen map.
+1. **Bug + climbing** (done, #3): bug replaces the flower; climb stems, walk on flower heads, drift down; seeds on heads reward climbing.
+2. **Painted world + map** (this PR): one paint field (sparse cells, saved locally) drives ground, plants, sky and a sketchbook map. Seeds paint fully; walking only tints (cap 0.4).
 3. **Tadpole**: underwater layer, orbit camera, form switching at resting spots, deep-water seeds.
 4. **Regions/seasons + modes** (#6, #11), then **melody memory** (#4), then the rest of the backlog.
 5. **Dragonfly**.
