@@ -46,7 +46,7 @@ Tuning lives in `CONFIG.band`, `CONFIG.sound` and `CONFIG.music` in `index.html`
 three.js r158 (MIT) and Tone.js 15.1.22 (MIT), self-hosted in `vendor/` with their licenses. Jam band samples: MusyngKite and FatBoy soundfonts (CC BY-SA 3.0, via gleitz/midi-js-soundfonts) and FluidR3 GM by Frank Wen (MIT); see `vendor/jamband/CREDITS.md`.
 
 ## Deployed
-- Live: (not yet)
+- Live: `live/flow(er).html` (the living version; rebuild with `node scripts/build.mjs && node scripts/live.mjs`). The index links it next to the frozen day builds.
 - Day snapshot: `snapshots/2026-11-29 - flow(er).html` (frozen; never edited). Build it from `dist/flower.html`: `node scripts/build.mjs && node scripts/snapshot.mjs dist/flower.html`
 
 ## Ship a sprint day

@@ -39,3 +39,11 @@ test('mobile page basics and private by default', () => {
   assert.match(html, /name="viewport"[^>]*user-scalable=no/);
   assert.doesNotMatch(html, /sprint-public/);
 });
+
+test('the living version is live/<project>.html and opts in to the public site', async () => {
+  const { livePath } = await import('../scripts/live.mjs');
+  assert.equal(livePath('flow(er)'), 'live/flow(er).html');
+  const live = readFileSync(new URL('../live/flow(er).html', import.meta.url), 'utf8');
+  assert.equal(live.match(/<meta name="sprint-public" content="yes">/g)?.length, 1);
+  assert.ok(live.includes('SOUND.transport') && live.includes('id="flower-core"'), 'it is the current build');
+});
